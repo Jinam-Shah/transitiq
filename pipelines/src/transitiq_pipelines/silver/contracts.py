@@ -136,6 +136,15 @@ GTFS_STOPS = _schema(
     *_FEED,
 )
 
+# Every stop of every GTFS feed ever ingested, newest version of each (D-030). MBTA removes
+# closed stops from new feeds (Fairbanks Street, Green Line C, in the 2026-12-01 feed), but the
+# history still has trains stopping there; the stop dimension must keep them.
+GTFS_STOPS_HISTORY = pa.schema(
+    [f for f in GTFS_STOPS if not f.name.startswith("_")]
+    + [pa.field("in_current_feed", pa.bool_())]
+    + LINEAGE
+)
+
 GTFS_TRIPS = _schema(
     ("trip_id", STR),
     ("route_id", STR),
@@ -232,6 +241,7 @@ SILVER_TABLES: dict[str, pa.Schema] = {
     "facilities": FACILITIES,
     "gtfs_routes": GTFS_ROUTES,
     "gtfs_stops": GTFS_STOPS,
+    "gtfs_stops_history": GTFS_STOPS_HISTORY,
     "gtfs_trips": GTFS_TRIPS,
     "gtfs_stop_times": GTFS_STOP_TIMES,
     "gtfs_calendar": GTFS_CALENDAR,

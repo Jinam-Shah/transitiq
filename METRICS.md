@@ -99,6 +99,10 @@ First real collection on the laptop, 2026-11-09 (UTC). The DAG run that built th
 | 2026-11-12 | Bus arrivals estimated | 262,442 arrivals on 11,939 trips; median delay 2.0 min, 90th percentile 9.4 min | LOCAL-DOCKER | `gold.fact_bus_arrival` |
 | 2026-11-12 | Collector disk use | compact Parquet 47.99 MB (vehicle positions 24.80 MB + trip updates 23.19 MB, 266 files each incl. sidecars) for 2,008 snapshots, i.e. about 69 MB per 24 hours of collection; raw `.pb.gz` 29.82 MB (372 files) | LOCAL-DOCKER | sizes of `data/bronze/source=gtfs_rt_*` |
 
+| 2026-12-03 | Alerts silver rebuild peak memory (5,171,976 rows), before / after D-029 | 6.3 GB (killed by the kernel in Airflow) / 2.7 GB with a 2GB DuckDB cap, 1.8 GB with 1GB; same 5,171,906 valid rows | SANDBOX (same real LAMP alerts file) | `transitiq-silver build --tables alerts --force` |
+| 2026-12-22 | Alerts silver rebuild after D-029 (file grown to 5,326,527 rows) | 2.9 GB peak, 17 s, 70 quarantined | SANDBOX (fresh LAMP alerts download) | same |
+| 2026-12-03 | Stops retired by MBTA's 2026-12-01 GTFS feed | 9 stop ids (Fairbanks Street `70227`, `70228`, `place-fbkst`; 6 commuter-rail stop ids); about 82,000 history rows referenced them in the laptop's dbt test; 0 after D-030 (verified on 42 real days) | LOCAL-DOCKER (failure) / SANDBOX (fix) | dbt relationship tests on `fact_travel_time`, `fact_headway` |
+
 ## Leave-By Planner models (Phase 7)
 
 Development run on **42 real service days** downloaded into the sandbox (2026-10-01 to 2026-11-11). The full-year run on the laptop goes in the table below it.

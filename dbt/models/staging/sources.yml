@@ -240,6 +240,41 @@ sources:
             data_type: varchar
           - name: _loaded_at
             data_type: timestamptz
+      - name: gtfs_stops_history
+        description: "Every stop of every GTFS feed ingested (newest version of each), with in_current_feed; keeps closed stops for history (D-030)."
+        columns:
+          - name: stop_id
+            data_type: varchar
+          - name: stop_name
+            data_type: varchar
+          - name: platform_code
+            data_type: varchar
+          - name: platform_name
+            data_type: varchar
+          - name: stop_lat
+            data_type: double
+          - name: stop_lon
+            data_type: double
+          - name: location_type
+            data_type: integer
+          - name: parent_station
+            data_type: varchar
+          - name: wheelchair_boarding
+            data_type: integer
+          - name: municipality
+            data_type: varchar
+          - name: vehicle_type
+            data_type: integer
+          - name: feed_version
+            data_type: varchar
+          - name: in_current_feed
+            data_type: boolean
+          - name: _source_file
+            data_type: varchar
+          - name: _source_sha256
+            data_type: varchar
+          - name: _loaded_at
+            data_type: timestamptz
       - name: gtfs_trips
         description: "GTFS scheduled trips."
         columns:

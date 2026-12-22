@@ -7,6 +7,7 @@ what makes re-runs skip unchanged inputs and what the quality report adds up.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -20,11 +21,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from transitiq_pipelines.checkpoint import Checkpoint
 from transitiq_pipelines.silver import contracts as C
-from transitiq_pipelines.silver.engine import SplitResult, concat, connect, split
+from transitiq_pipelines.silver.engine import SplitResult, concat, connect, split, split_stream
 from transitiq_pipelines.storage import LocalBronzeStore
 
 if TYPE_CHECKING:  # PyIceberg is only imported where tables are written (Linux/Docker, D-012)
@@ -60,7 +62,7 @@ class TableStats:
 
     def add(self, result: SplitResult) -> None:
         self.rows_in += result.rows_in
-        self.rows_valid += result.valid.num_rows
+        self.rows_valid += result.n_valid
         self.rows_quarantined += result.rejected.num_rows
         self.reasons.update(result.reasons)
 
@@ -111,7 +113,7 @@ def _mark(ckpt: Checkpoint, partition: str, signature: str, result: SplitResult)
         partition,
         signature=signature,
         rows_in=result.rows_in,
-        valid=result.valid.num_rows,
+        valid=result.n_valid,
         quarantined=result.rejected.num_rows,
         reasons=dict(result.reasons),
     )
@@ -292,15 +294,18 @@ def build_alerts(ctx: SilverContext) -> TableStats:
         try:
             path = ctx.store.path(meta["key"])
             C.check_bronze(pq.read_schema(path), C.BRONZE_LAMP_ALERTS, meta["key"])
-            result = split(
+            # streamed: the whole file in memory peaked at ~6.3 GB (D-029)
+            result = split_stream(
                 connect(),
                 ALERTS_SQL.format(path=_sql_literal(path)),
                 contract,
                 meta["key"],
                 meta.get("sha256"),
                 ctx.now,
+                write_valid=lambda batches: ctx.warehouse.replace_all_batches(
+                    name, contract, batches
+                ),
             )
-            ctx.warehouse.replace_all(name, contract, result.valid)
             ctx.warehouse.write_quarantine(name, "all", result.rejected)
             _mark(ckpt, "all", meta["key"], result)
             stats.add(result)
@@ -675,6 +680,73 @@ def build_gtfs(ctx: SilverContext) -> list[TableStats]:
     return out
 
 
+def build_gtfs_stops_history(ctx: SilverContext) -> TableStats:
+    """Stops from every GTFS feed in bronze; the newest version of each stop_id wins (D-030)."""
+    name, contract = "gtfs_stops_history", C.GTFS_STOPS_HISTORY
+    stats, t0 = TableStats(name), time.monotonic()
+    ckpt = ctx.checkpoint(name)
+    metas = sorted(bronze_metas(ctx.store, "gtfs_static"), key=_version)
+    if not metas:
+        stats.failures.append({"partition": "all", "error": "no gtfs_static bronze file"})
+        return stats
+    signature = hashlib.sha256("\n".join(m["key"] for m in metas).encode()).hexdigest()[:16]
+    if _unchanged(ctx, ckpt, "all", signature):
+        stats.partitions_skipped += 1
+        return stats
+    spec = next(sp for sp in GTFS_SPECS if sp.table == "gtfs_stops")
+    newest = metas[-1]["key"]
+    try:
+        conn = connect()
+        parts = []
+        for rank, meta in enumerate(metas):
+            with tempfile.TemporaryDirectory() as tmp:
+                with zipfile.ZipFile(ctx.store.path(meta["key"])) as zf:
+                    zf.extract("stops.txt", tmp)  # noqa: S202 (MBTA feed, one flat file)
+                path = Path(tmp) / "stops.txt"
+                header = [
+                    c[0]
+                    for c in conn.execute(
+                        f"DESCRIBE SELECT * FROM read_csv({_sql_literal(path)}, {CSV_OPTS})"  # noqa: E501, S608
+                    ).fetchall()
+                ]
+                conn.execute("SET VARIABLE feed_version = ?", [meta.get("feed_version") or ""])
+                sql = gtfs_sql(spec, path, header).replace(
+                    "$feed_version", "getvariable('feed_version')"
+                )
+                part = split(conn, sql, spec.contract, meta["key"], meta.get("sha256"), ctx.now)
+            stats.rows_quarantined += part.rejected.num_rows
+            stats.reasons.update(part.reasons)
+            parts.append(part.valid.append_column("_rank", pa.array([rank] * part.valid.num_rows)))
+        conn.register("all_stops", pa.concat_tables(parts))
+        cols = ", ".join(f'"{f.name}"' for f in spec.contract)
+        merged = conn.execute(
+            f"""
+            SELECT {cols}
+            FROM all_stops
+            QUALIFY row_number() OVER (PARTITION BY stop_id ORDER BY _rank DESC) = 1
+            ORDER BY stop_id
+            """  # noqa: S608
+        ).to_arrow_table()
+        current = pc.equal(merged.column("_source_file"), pa.scalar(newest))
+        idx = merged.schema.get_field_index("_source_file")
+        merged = merged.add_column(idx, "in_current_feed", current).cast(contract)
+        ctx.warehouse.replace_all(name, contract, merged)
+        stats.rows_in += sum(p.num_rows for p in parts) + stats.rows_quarantined
+        stats.rows_valid += merged.num_rows
+        ckpt.mark(
+            "all",
+            signature=signature,
+            feeds=len(metas),
+            stops=merged.num_rows,
+            retired=merged.num_rows - pc.sum(current).as_py(),
+        )
+        stats.partitions_loaded += 1
+    except Exception as exc:
+        stats.failures.append({"partition": "all", "error": str(exc)[:500]})
+    stats.duration_seconds = round(time.monotonic() - t0, 2)
+    return stats
+
+
 # ---------- GTFS-Realtime (collector bronze, partitioned by feed_date) ----------
 RT_VP_SQL = """
 WITH src AS (
@@ -800,6 +872,6 @@ TABLE_GROUPS = {
     "alerts": lambda ctx: [build_alerts(ctx)],
     "weather_hourly": lambda ctx: [build_weather_hourly(ctx)],
     "facilities": lambda ctx: [build_facilities(ctx)],
-    "gtfs": build_gtfs,
+    "gtfs": lambda ctx: [*build_gtfs(ctx), build_gtfs_stops_history(ctx)],
     "realtime": build_realtime,
 }
