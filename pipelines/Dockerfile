@@ -12,9 +12,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml requirements-dev.txt requirements-dbt.txt requirements-ml.txt ./
+COPY pyproject.toml requirements-dev.txt requirements-dbt.txt requirements-ml.txt requirements-api.txt ./
 COPY pipelines/src ./pipelines/src
-RUN pip install -r requirements-dev.txt -r requirements-dbt.txt -r requirements-ml.txt
+COPY api/src ./api/src
+RUN pip install -r requirements-dev.txt -r requirements-dbt.txt -r requirements-ml.txt \
+    -r requirements-api.txt
 
 # The repo is mounted at /app at runtime, so code edits apply without rebuilding.
 CMD ["transitiq-silver", "--help"]

@@ -130,6 +130,26 @@ services:
     environment:
       HOME: /tmp
 
+  api:
+    image: transitiq-api:local
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TRANSITIQ_API_DATABASE_URL: postgresql://${POSTGRES_USER:-transitiq}:${POSTGRES_PASSWORD:-transitiq_local_only}@postgres:5432/${POSTGRES_DB:-transitiq}
+      # the model exported by `transitiq-ml export`, read from the warehouse volume (D-032)
+      TRANSITIQ_MODEL_DIR: /warehouse/ml/export
+    volumes:
+      - warehouse:/warehouse:ro
+
 volumes:
   localstack-data:
   postgres-data:

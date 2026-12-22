@@ -101,7 +101,7 @@ def test_dag_file_only_imports_orchestration_from_our_package(dag):
 
 def test_weekly_ml_steps():
     validate(WEEKLY_ML_STEPS)
-    assert [s.name for s in WEEKLY_ML_STEPS] == ["ml_dataset", "ml_train"]
+    assert [s.name for s in WEEKLY_ML_STEPS] == ["ml_dataset", "ml_train", "ml_export"]
     assert "-m transitiq_pipelines.ml.cli train" in shell_command(WEEKLY_ML_STEPS[1])
 
 
@@ -120,3 +120,25 @@ def test_airflow_and_pipelines_mount_the_repo_at_the_same_path():
     # ...and share the warehouse volume at the same path (D-020)
     for name in ("airflow", "pipelines"):
         assert f"warehouse:{REPO}/data/warehouse" in services[name]["volumes"], name
+
+
+def test_api_pins_match_the_pipeline_pins():
+    """The API image installs only requirements-api.txt; packages it shares with the pipeline
+    (psycopg, LightGBM, numpy, pandas, pyarrow, tzdata) must be the exact same versions, or a
+    model trained by the pipeline might not load in the API."""
+
+    def pins(text: str) -> dict[str, str]:
+        out = {}
+        for line in text.splitlines():
+            line = line.split("#")[0].strip()
+            if line and not line.startswith("-"):
+                out[re.split(r"[\[=]", line)[0]] = line
+        return out
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    pipeline = pins("\n".join(project)) | pins((ROOT / "requirements-ml.txt").read_text())
+    api = pins((ROOT / "requirements-api.txt").read_text())
+    shared = set(api) & set(pipeline)
+    assert {"lightgbm", "numpy", "pandas", "psycopg", "pyarrow"} <= shared
+    for name in shared:
+        assert api[name] == pipeline[name], (name, api[name], pipeline[name])

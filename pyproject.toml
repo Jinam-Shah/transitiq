@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "transitiq"
-version = "0.7.0"
+version = "0.8.0"
 description = "Boston transit reliability platform built on MBTA data"
 requires-python = ">=3.12"
 dependencies = [
@@ -24,9 +24,10 @@ transitiq-silver = "transitiq_pipelines.silver.cli:main"
 transitiq-gold = "transitiq_pipelines.gold.cli:main"
 transitiq-realtime = "transitiq_pipelines.realtime.cli:main"
 transitiq-ml = "transitiq_pipelines.ml.cli:main"
+transitiq-api = "transitiq_api.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["pipelines/src"]
+where = ["pipelines/src", "api/src"]
 
 [tool.ruff]
 line-length = 100
@@ -37,10 +38,14 @@ extend-exclude = ["pipelines/airflow/logs", "web", "dbt", "data"]
 select = ["E", "F", "W", "I", "B", "UP", "S"]
 ignore = []
 
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection idiom: Depends()/Query() as parameter defaults
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Security"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S603"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests", "scripts", "pipelines/src"]
+pythonpath = ["tests", "scripts", "pipelines/src", "api/src"]
 addopts = "-q"

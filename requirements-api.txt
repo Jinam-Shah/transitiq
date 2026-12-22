@@ -1,0 +1,14 @@
+# TransitIQ API (Phase 8, D-032). The api image installs only this file, so it stays small
+# enough for a free host; tests/test_orchestration.py checks the shared pins match pyproject
+# and requirements-ml.txt.
+fastapi==0.165.2
+starlette==1.10.0
+uvicorn==0.56.0
+httpx==0.28.1
+psycopg[binary]==3.3.6
+psycopg-pool==3.3.3
+tzdata==2026.5
+lightgbm==4.7.0
+numpy==2.5.4
+pandas==3.1.0
+pyarrow==21.0.0  # reads the exported schedule profile (Parquet)

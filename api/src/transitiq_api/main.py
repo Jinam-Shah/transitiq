@@ -1,0 +1,150 @@
+"""FastAPI application: `uvicorn transitiq_api.main:app` (D-032).
+
+    /health                       liveness (no key, no limit)
+    /docs, /openapi.json          interactive OpenAPI docs
+    /v1/meta                      data freshness and model calibration
+    /v1/routes, /v1/stations, /v1/ghost-trips/*, /v1/bunching/*, /v1/accessibility/*
+    /v1/planner/stations, /v1/planner/leave-by
+    /v1/live/predictions, /v1/live/vehicles, /v1/live/alerts
+
+Every /v1 endpoint works without a key at a low per-IP rate; an X-API-Key raises the limit.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from transitiq_api import __version__
+from transitiq_api.cache import TTLCache
+from transitiq_api.config import Settings
+from transitiq_api.db import Database
+from transitiq_api.mbta import MbtaClient
+from transitiq_api.ratelimit import RateLimiter
+from transitiq_api.routers import live, meta, planner, reliability
+from transitiq_api.security import KeyStore
+from transitiq_api.weather import WeatherClient
+
+log = logging.getLogger("transitiq_api")
+
+
+@dataclass
+class AppState:
+    settings: Settings
+    db: Database | None
+    keys: KeyStore | None
+    limiter: RateLimiter
+    cache: TTLCache
+    http: httpx.AsyncClient
+    mbta: MbtaClient
+    weather: WeatherClient
+    planner: object | None
+    background: set = field(default_factory=set)
+
+
+def _load_planner(settings: Settings):
+    if not (settings.model_dir / "manifest.json").exists():
+        log.warning("no model export in %s; planner endpoints return 503", settings.model_dir)
+        return None
+    from transitiq_api.planner import Planner
+
+    return Planner(settings.model_dir)
+
+
+def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        client = http or httpx.AsyncClient(timeout=10.0, headers={"user-agent": "transitiq-api"})
+        cache = TTLCache()
+        database = Database(settings.database_url) if settings.database_url else None
+        if database is not None:
+            await database.open()
+        app.state.tiq = AppState(
+            settings=settings,
+            db=database,
+            keys=KeyStore(database) if database else None,
+            limiter=RateLimiter(),
+            cache=cache,
+            http=client,
+            mbta=MbtaClient(client, cache, settings.mbta_api_key, settings.mbta_base_url),
+            weather=WeatherClient(client, cache, settings.weather_url),
+            planner=_load_planner(settings),
+        )
+        try:
+            yield
+        finally:
+            if app.state.tiq.background:
+                await asyncio.gather(*app.state.tiq.background, return_exceptions=True)
+            if database is not None:
+                await database.close()
+            if http is None:
+                await client.aclose()
+
+    app = FastAPI(
+        title="TransitIQ API",
+        version=__version__,
+        description=(
+            "Boston transit reliability from MBTA data: measured, not scheduled. Aggregates "
+            "only; no rider data. Data: MBTA (massDOT) open data; weather: Open-Meteo "
+            "(CC BY 4.0)."
+        ),
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_methods=["GET"],
+        allow_headers=["X-API-Key"],
+    )
+
+    @app.middleware("http")
+    async def log_requests(request: Request, call_next):
+        started = time.perf_counter()
+        response = await call_next(request)
+        ms = (time.perf_counter() - started) * 1000
+        response.headers["Server-Timing"] = f"app;dur={ms:.1f}"
+        tiq = getattr(request.app.state, "tiq", None)
+        route = request.scope.get("route")
+        path = getattr(route, "path", None)
+        if tiq and tiq.db is not None and settings.log_requests and path and path != "/health":
+            task = asyncio.create_task(
+                _log(
+                    tiq.db,
+                    path,
+                    response.status_code,
+                    ms,
+                    getattr(request.state, "client_id", "anonymous"),
+                )
+            )
+            tiq.background.add(task)
+            task.add_done_callback(tiq.background.discard)
+        return response
+
+    app.include_router(meta.router)
+    app.include_router(reliability.router)
+    app.include_router(planner.router)
+    app.include_router(live.router)
+    return app
+
+
+async def _log(db: Database, route: str, status: int, ms: float, client: str) -> None:
+    try:
+        await db.execute(
+            "INSERT INTO api.request_log (route, status, duration_ms, client) "
+            "VALUES (%s, %s, %s, %s)",
+            (route, status, ms, client),
+        )
+    except Exception as exc:  # logging must never break a request
+        log.debug("request log failed: %s", exc)
+
+
+app = create_app()

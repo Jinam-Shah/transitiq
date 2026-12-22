@@ -2,7 +2,7 @@
 
 **Boston transit reliability, measured, not scheduled.** TransitIQ tells MBTA riders when the train *actually* comes, gives each rider a "leave by" time they can trust, and surfaces problems the official apps don't show: ghost trips, bus bunching, and elevator outages.
 
-> **Status:** Phase 7 (Leave-By Planner journey-time models: LightGBM quantiles, calibration, schedule baseline, MLflow).
+> **Status:** Phase 8 (FastAPI backend: Leave-By Planner, reliability endpoints, cached live MBTA proxy, API keys).
 >
 > **dbt docs:** https://jinam-shah.github.io/transitiq/ (schema, lineage and tests; row counts there come from a small synthetic sample, not real data).
 
@@ -23,7 +23,7 @@ This table is kept honest as the project grows. "LocalStack" means an AWS emulat
 | GTFS-Realtime collector | Local Docker `realtime` service, every 30 s while the laptop is on | Built (Phase 6) |
 | Model training (`transitiq-ml`, weekly DAG `transitiq_weekly_ml`) | `pipelines` / Airflow containers on the laptop; models and MLflow store on the `warehouse` volume | Built (Phase 7) |
 | Gold tables for the app | Local Docker Postgres always; **Neon free tier** when `NEON_DATABASE_URL` is set (`transitiq-gold publish`) | Built (Phase 5) |
-| Backend API | Render free tier | Planned |
+| Backend API (`transitiq-api`, FastAPI) | Local Docker `api` service on port 8000 (Phase 8); Render free tier planned for Phase 12 | Built locally (Phase 8) |
 | Frontend | Vercel free tier | Planned |
 | Scheduled production jobs | GitHub Actions schedules | Planned |
 
@@ -174,6 +174,29 @@ Each training row is a simulated rider who reaches station O at a random time on
 
 One LightGBM model per quantile (50, 80, 90, 95%), trained on the oldest days. The newest 60 days are held out and never used to fit anything. A conformal shift fitted on the 30 days before them fixes the calibration. The **schedule-only baseline** is what the timetable promises: scheduled ride time plus a wait uniform over the scheduled headway. Calibration (how often real journeys fell under each estimate) and pinball loss against that baseline are in [METRICS.md](METRICS.md#leave-by-planner-models-phase-7). Runs are tracked in MLflow (sqlite store on the warehouse volume); `transitiq_weekly_ml` retrains every Sunday.
 
+## API (Phase 8)
+
+```powershell
+docker compose run --rm pipelines transitiq-ml export     # package the current model for the API
+docker compose up -d --build api                          # http://localhost:8000/docs
+```
+
+Interactive docs at http://localhost:8000/docs. Every `/v1` endpoint works without a key at a low per-IP rate (30 requests a minute); an `X-API-Key` header raises it. Create keys with `docker compose exec api python -m transitiq_api.cli create-key --name me`.
+
+| Endpoint | What it answers |
+|---|---|
+| `GET /v1/planner/leave-by` | "Leave by 8:24 to arrive by 9:00 on 90% of days like this one", from the Phase 7 models, the schedule profile, the weather forecast and live alerts, with the timetable's answer for comparison |
+| `GET /v1/planner/stations` | Station pairs the planner can answer for |
+| `GET /v1/routes`, `/v1/routes/{id}` | On-time rate, headway adherence, bunching and ghost rate, overall and by 15-minute bucket |
+| `GET /v1/stations`, `/v1/stations/{id}` | Search; expected wait by time of day; elevator and escalator outages now |
+| `GET /v1/ghost-trips/leaderboard`, `/summary` | Routes whose scheduled trips most often never ran |
+| `GET /v1/bunching/leaderboard` | Routes with the most bunching events |
+| `GET /v1/accessibility/outages` | Elevator and escalator outages, active or recent |
+| `GET /v1/live/predictions`, `/vehicles`, `/alerts` | MBTA V3 data through a cache (20 / 10 / 60 s), so many riders cost one upstream call |
+| `GET /v1/meta`, `/health` | Data freshness, model calibration, dependencies |
+
+The API reads only the published gold tables (aggregates, no rider data) and the model export; it never touches the DuckDB warehouse (D-032). Latency is in [METRICS.md](METRICS.md#api-phase-8).
+
 ## AWS ingestion design (on LocalStack)
 
 EventBridge schedules trigger an **ingest** Lambda that writes raw files to the **bronze** bucket: live MBTA V3 alert snapshots every 30 minutes, the facility list daily, and a daily heartbeat. Each new bronze NDJSON file triggers a **validate** Lambda that writes valid rows (with lineage columns) to **silver** and rejected rows (with a reason) to **quarantine**. Failed async events go to an **SQS dead-letter queue**. Details and diagram: [infra/terraform/README.md](infra/terraform/README.md).
@@ -208,6 +231,8 @@ GitHub Actions runs Ruff, pytest (including moto-mocked Lambda tests), `terrafor
 - Ghost trips are judged only for commuter rail, bus and ferry (subway real-time trip ids do not match the schedule), and only while the local collector was running (D-021, D-022).
 - No public per-day bus history was found; bus reliability will come from our own GTFS-Realtime sampling (Phase 6).
 - Airflow runs in single-container `standalone` mode with login disabled. Local development only.
+- The API's rate limits live in memory, so they are per process; fine for one free-tier instance, not for several (D-032).
+- The planner answers direct trips on one subway line; trips with a transfer come later (D-032).
 - The models cover the subway only (LAMP history). Bus, commuter rail and ferry have no public per-day history (D-027).
 - Training uses observed weather; the planner will use a forecast, which is less accurate. Recent delay is known only for "leave now" plans; for a future date it is set to typical (D-027).
 

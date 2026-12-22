@@ -3,6 +3,7 @@
 docker compose run --rm pipelines transitiq-ml dataset          # simulated riders from gold
 docker compose run --rm pipelines transitiq-ml train            # fit, calibrate, evaluate
 docker compose run --rm pipelines transitiq-ml report           # print the current report
+docker compose run --rm pipelines transitiq-ml export           # package it for the API
 
 Everything lives in <data-dir>/warehouse/ml (the Docker warehouse volume, D-020): the dataset,
 the models, and the MLflow sqlite store.
@@ -36,6 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--max-rounds", type=int, default=3000)
     tr.add_argument("--no-mlflow", action="store_true")
     sub.add_parser("report", help="print the report of the current model")
+    ex = sub.add_parser("export", help="package the current model for the API (D-032)")
+    ex.add_argument("--to", type=Path, default=None, help="default: <data-dir>/warehouse/ml/export")
     return p
 
 
@@ -112,6 +115,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         print_report(report)
+        return 0
+
+    if args.command == "export":
+        from transitiq_pipelines.ml.export import export
+
+        try:
+            manifest = export(ml_dir, args.to or ml_dir / "export")
+        except FileNotFoundError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(manifest))
         return 0
 
     current = ml_dir / "models" / "current.json"
