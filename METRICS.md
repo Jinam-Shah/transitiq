@@ -170,6 +170,18 @@ After D-033 on **42 real days** (2026-11-10 to 2026-12-21), 10 held-out days:
 | 2026-12-22 | Tests | 14 Vitest tests (formatting and next-trip dates incl. daylight-saving, LeaveByCard, BucketChart, commute validation, API URLs, demo password); typecheck; production build | SANDBOX and CI | `npm test`, `npm run typecheck`, `npm run build` |
 | 2026-12-22 | Standalone server size | 65 MB (`.next/standalone` + static) | SANDBOX | `du -sh` |
 
+## Trips, network and app (Phase 9.5)
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-22 | Trip planner latency, client side, 1 request at a time (p50 / p95) | 248.5 / 392.4 ms over 200 random station pairs and arrival times; 0 errors; 42 direct, 117 with one change, 35 with two, 6 with three | SANDBOX (4 vCPU, API and Postgres on the same machine, 42-day real gold and model, 123 stations) | load script against `/v1/planner/trip` |
+| 2026-12-22 | "Best time to go" (13 arrival times) | 962-3,843 ms uncached over 5 random pairs; 51 ms cached; streamed in after the trip | SANDBOX | same script, `/v1/planner/sweet-spot` |
+| 2026-12-22 | Branches per station pair (`pairs.parquet`) | 2,884 pairs; Green pairs served by one branch: 1,766, by several: 115 | SANDBOX, 42-day dataset | `pair_routes()` on the dev dataset |
+| 2026-12-22 | Network from the MBTA V3 API | 179 routes (144 bus, 13 Commuter Rail, 8 ferry, 6 Silver Line, 5 light rail, 3 subway); Green Line E: 25 stations, 361-point shape; Route 39: 2 typical patterns, 50 stations | SANDBOX, live MBTA | `/v1/network/routes`, `/v1/network/routes/{id}` |
+| 2026-12-22 | Whole-subway live map | 103 vehicles, 142 track and station layers, one vehicles request per 15 s refresh | SANDBOX (Chromium via Playwright, live MBTA) | e2e script |
+| 2026-12-22 | Done-when check in a real browser | Typed "LMA" and "alew": suggestions Longwood Medical Area and Alewife; trip Green Line E, change at Park Street, Red Line, "Leave by 8:02 AM"; saved from the planner to My trips (prefilled), shown on the home screen as the next trip; map, lines, stations, ghost trips, elevators and phone layout rendered without page errors | SANDBOX (Chromium; standalone Next.js server, real API, 42-day real gold and model, live MBTA) | e2e script |
+| 2026-12-22 | Tests | 29 API tests (+10: path search, changes, same-train pieces, direction cleanup, network, status, accessibility, multi-route vehicles); full Python suite 208 passed; 25 Vitest tests (station search and nicknames, branches and directions, grades, hourly charts, trip card, sweet spot, status board, countdowns) | SANDBOX and CI | `pytest`, `npm test` |
+
 ## Sections to fill as phases complete
 
 - dbt: model and test counts (Phase 4)

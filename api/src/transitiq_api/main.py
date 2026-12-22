@@ -4,8 +4,10 @@
     /docs, /openapi.json          interactive OpenAPI docs
     /v1/meta                      data freshness and model calibration
     /v1/routes, /v1/stations, /v1/ghost-trips/*, /v1/bunching/*, /v1/accessibility/*
-    /v1/planner/stations, /v1/planner/leave-by
-    /v1/live/predictions, /v1/live/vehicles, /v1/live/alerts
+    /v1/planner/stations, /v1/planner/leave-by, /v1/planner/trip, /v1/planner/sweet-spot
+    /v1/live/predictions, /v1/live/vehicles, /v1/live/alerts, /v1/live/status,
+    /v1/live/accessibility
+    /v1/network/routes, /v1/network/routes/{route_id}
 
 Every /v1 endpoint works without a key at a low per-IP rate; an X-API-Key raises the limit.
 """
@@ -28,7 +30,7 @@ from transitiq_api.config import Settings
 from transitiq_api.db import Database
 from transitiq_api.mbta import MbtaClient
 from transitiq_api.ratelimit import RateLimiter
-from transitiq_api.routers import live, meta, planner, reliability
+from transitiq_api.routers import live, meta, network, planner, reliability
 from transitiq_api.security import KeyStore
 from transitiq_api.weather import WeatherClient
 
@@ -133,6 +135,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(reliability.router)
     app.include_router(planner.router)
     app.include_router(live.router)
+    app.include_router(network.router)
     return app
 
 

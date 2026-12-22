@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from transitiq_api.deps import client, planner, state
-from transitiq_api.mbta import LINE_ROUTES, UpstreamError, alert_features
+from transitiq_api.mbta import LINE_ROUTES, SUBWAY_ROUTES, UpstreamError, alert_features
 from transitiq_api.planner import LOCAL, Conditions, PlannerError, calendar_fallback
+from transitiq_api.trips import plan_trip, sweet_spot
 from transitiq_api.weather import weather_at
 
 log = logging.getLogger(__name__)
@@ -112,3 +113,148 @@ async def leave_by(
         )
     except PlannerError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+async def _trip_conditions(request: Request, days: list[date]):
+    """Conditions for any (time, line): calendar, forecast, and that line's alerts."""
+    s = state(request)
+    calendar = await _calendar(request, days)
+    forecast = None
+    try:
+        forecast, _ = await s.weather.forecast()
+    except Exception as exc:
+        log.warning("weather forecast unavailable: %s", exc)
+    alerts = None
+    try:  # one call for every subway route, split by line below
+        alerts, _ = await s.mbta.alerts(SUBWAY_ROUTES)
+    except UpstreamError as exc:
+        log.warning("MBTA alerts unavailable: %s", exc)
+    by_line = {}
+    if alerts is not None:
+        for line, routes in LINE_ROUTES.items():
+            by_line[line] = [a for a in alerts if set(a.get("routes") or []) & set(routes)]
+
+    def conditions(at: datetime, line: str) -> Conditions:
+        d = at.astimezone(LOCAL).date()
+        dow, day_type, holiday = calendar.get(d) or calendar_fallback(d)
+        mine = by_line.get(line) if alerts is not None else None
+        return Conditions(
+            day_of_week=dow,
+            day_type=day_type,
+            is_holiday=holiday,
+            weather=weather_at(forecast, at),
+            alerts=alert_features(mine, at) if mine is not None else None,
+        )
+
+    return conditions
+
+
+@router.get(
+    "/trip",
+    summary="Leave-by for any two subway stations, with transfers (Green, Park Street, Red...)",
+    description=(
+        "Finds the quickest subway path between two stations (D-035), up to four legs, and "
+        "plans it backwards from the arrival time: each leg's departure is the model's "
+        "N% journey time before the next leg, with 3 minutes for each transfer. Each leg "
+        "lists the Green Line branches riders actually took between its stations."
+    ),
+)
+async def trip(
+    request: Request,
+    origin: str = Query(examples=["place-lngmd"], description="station id (place-...)"),
+    destination: str = Query(examples=["place-alfcl"]),
+    arrive_by: datetime = Query(
+        description="ISO time; without an offset it is read as Boston time",
+        examples=["2026-12-23T09:00"],
+    ),
+    confidence: float = Query(0.9, description="0.5, 0.8, 0.9 or 0.95"),
+    walk_to_minutes: float = Query(0, ge=0, le=60),
+    walk_from_minutes: float = Query(0, ge=0, le=60),
+    p=Depends(planner),
+) -> dict:
+    if arrive_by.tzinfo is None:
+        arrive_by = arrive_by.replace(tzinfo=LOCAL)
+    day = arrive_by.astimezone(LOCAL).date()
+    conditions = await _trip_conditions(request, [day - timedelta(days=1), day])
+    try:
+        return await run_in_threadpool(
+            plan_trip,
+            p,
+            origin,
+            destination,
+            arrive_by,
+            conditions,
+            confidence,
+            walk_to_minutes,
+            walk_from_minutes,
+        )
+    except PlannerError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get(
+    "/sweet-spot",
+    summary="How much time to allow for each arrival time in a window (when is it best to go?)",
+)
+async def sweet(
+    request: Request,
+    origin: str = Query(examples=["place-lngmd"]),
+    destination: str = Query(examples=["place-alfcl"]),
+    day: date = Query(examples=["2026-12-23"]),
+    start: time = Query(time(6, 0)),
+    end: time = Query(time(10, 0)),
+    step_minutes: int = Query(15, ge=10, le=60),
+    confidence: float = Query(0.9),
+    walk_to_minutes: float = Query(0, ge=0, le=60),
+    walk_from_minutes: float = Query(0, ge=0, le=60),
+    p=Depends(planner),
+) -> dict:
+    if end <= start:
+        raise HTTPException(400, "end must be after start")
+    span = (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute)
+    if span / step_minutes > 24:
+        raise HTTPException(400, "at most 24 points: widen step_minutes or narrow the window")
+    conditions = await _trip_conditions(request, [day - timedelta(days=1), day])
+    key = (
+        "sweet",
+        p.run,
+        origin,
+        destination,
+        day,
+        start,
+        end,
+        step_minutes,
+        confidence,
+        walk_to_minutes,
+        walk_from_minutes,
+    )
+
+    async def compute():
+        return await run_in_threadpool(
+            sweet_spot,
+            p,
+            origin,
+            destination,
+            day,
+            conditions,
+            start,
+            end,
+            step_minutes,
+            confidence,
+            walk_to_minutes,
+            walk_from_minutes,
+        )
+
+    try:
+        points, _ = await state(request).cache.get_or_set(key, 600.0, compute)
+    except PlannerError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    best = min(points, key=lambda x: (x["minutes_to_allow"], x["arrive_by"]))
+    return {
+        "origin": origin,
+        "destination": destination,
+        "day": day.isoformat(),
+        "confidence": confidence,
+        "points": points,
+        "best": best,
+    }

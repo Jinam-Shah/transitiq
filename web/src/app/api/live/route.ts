@@ -1,27 +1,44 @@
 /**
- * Browser -> this server -> TransitIQ API live endpoints. Keeps the API key on the server and
- * allows only the two live reads the pages poll (D-034).
+ * Browser -> this server -> TransitIQ API. Keeps the API key on the server and allows only
+ * the reads the pages poll: live arrivals, vehicles, line status, elevator alerts, and the
+ * network (route list, track shapes, stations) for the map (D-034, D-035).
  */
 import { NextResponse } from "next/server";
 import { api, ApiError } from "@/lib/api";
 
-const ALLOWED = {
+type Spec = { path: string; params: string[]; ttl: number; multi?: string[] };
+const ALLOWED: Record<string, Spec> = {
   predictions: { path: "v1/live/predictions", params: ["stop", "route"], ttl: 20 },
   vehicles: { path: "v1/live/vehicles", params: ["route"], ttl: 10 },
-} as const;
+  status: { path: "v1/live/status", params: [], ttl: 60 },
+  accessibility: { path: "v1/live/accessibility", params: [], multi: ["station"], ttl: 120 },
+  routes: { path: "v1/network/routes", params: [], multi: ["kind"], ttl: 3600 },
+  network: { path: "v1/network/routes/{route}", params: [], ttl: 3600 },
+};
+const SAFE = /^[A-Za-z0-9._-]{1,64}$/;
+const ROUTE_LIST = /^[A-Za-z0-9._-]{1,64}(,[A-Za-z0-9._-]{1,64}){0,11}$/; // vehicles: up to 12 routes
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const kind = url.searchParams.get("kind") as keyof typeof ALLOWED | null;
-  const spec = kind ? ALLOWED[kind] : undefined;
+  const spec = ALLOWED[url.searchParams.get("kind") ?? ""];
   if (!spec) return NextResponse.json({ detail: "unknown kind" }, { status: 400 });
-  const params: Record<string, string> = {};
+  const params: Record<string, string | string[]> = {};
   for (const p of spec.params) {
     const v = url.searchParams.get(p);
-    if (v && /^[A-Za-z0-9._-]{1,64}$/.test(v)) params[p] = v;
+    if (v && (SAFE.test(v) || (spec.path === "v1/live/vehicles" && p === "route" && ROUTE_LIST.test(v)))) params[p] = v;
+  }
+  for (const p of spec.multi ?? []) {
+    const vs = url.searchParams.getAll(p).filter((v) => SAFE.test(v)).slice(0, 20);
+    if (vs.length) params[p] = vs;
+  }
+  let path = spec.path;
+  if (path.includes("{route}")) {
+    const route = url.searchParams.get("route");
+    if (!route || !SAFE.test(route)) return NextResponse.json({ detail: "route required" }, { status: 400 });
+    path = path.replace("{route}", encodeURIComponent(route));
   }
   try {
-    return NextResponse.json(await api(spec.path, params, spec.ttl));
+    return NextResponse.json(await api(path, params, spec.ttl));
   } catch (e) {
     const status = e instanceof ApiError ? e.status : 502;
     return NextResponse.json({ detail: String(e) }, { status });

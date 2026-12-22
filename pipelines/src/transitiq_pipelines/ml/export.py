@@ -9,6 +9,8 @@ The API never reads the DuckDB warehouse. It needs:
                           scheduled ride time, scheduled headway, segments, branches serving
     typical.parquet       how a line usually runs, by direction and hour (the "recent delay"
                           features, used when the trip is not in the next hour)
+    pairs.parquet         which Green branches (B, C, D, E) riders of each station pair actually
+                          took; the model only knows the trunk "Green", for the planner's labels
     manifest.json         run id, export time, row counts
 
 Both tables come from the training rows (ml/dataset), so the planner only answers for station
@@ -62,6 +64,27 @@ def typical_conditions(df: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(TYPICAL_KEYS).reset_index(drop=True)
 
 
+def pair_routes(df: pd.DataFrame, min_share: float = 0.05) -> pd.DataFrame:
+    """Branches serving each pair: those carrying at least `min_share` of its riders (D-035).
+
+    The cut-off drops the odd diverted or mislabelled trip, so Kenmore to Park Street lists
+    B, C and D but not a rare E-signed train."""
+    keys = ["line", "direction_id", "origin", "destination"]
+    if "route_taken" not in df.columns:  # datasets built before D-033 lack it
+        return pd.DataFrame(columns=[*keys, "routes"])
+    counts = df.groupby([*keys, "route_taken"], observed=True).size().rename("n").reset_index()
+    counts = counts[counts["n"] > 0]
+    counts["share"] = counts["n"] / counts.groupby(keys, observed=True)["n"].transform("sum")
+    kept = counts[counts["share"] >= min_share].sort_values([*keys, "route_taken"])
+    out = (
+        kept.groupby(keys, observed=True)["route_taken"]
+        .agg(lambda s: ",".join(str(x) for x in s))
+        .rename("routes")
+        .reset_index()
+    )
+    return out.sort_values(keys).reset_index(drop=True)
+
+
 def export(ml_dir: Path, out_dir: Path) -> dict:
     current = ml_dir / "models" / "current.json"
     if not current.exists():
@@ -79,12 +102,15 @@ def export(ml_dir: Path, out_dir: Path) -> dict:
     typical = typical_conditions(df)
     profile.to_parquet(tmp / "profile.parquet", index=False)
     typical.to_parquet(tmp / "typical.parquet", index=False)
+    pairs = pair_routes(df)
+    pairs.to_parquet(tmp / "pairs.parquet", index=False)
     manifest = {
         "run": run,
         "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "profile_rows": len(profile),
         "station_pairs": int(profile[["line", "origin", "destination"]].drop_duplicates().shape[0]),
         "typical_rows": len(typical),
+        "pair_route_rows": len(pairs),
     }
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=2), "utf-8")
     old = out_dir.with_name(out_dir.name + ".old")

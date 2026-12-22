@@ -1,26 +1,79 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-900: #1e1b4b;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
 :root {
   color-scheme: light;
 }
+@layer components {
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-[#f4f6fb] text-slate-900 antialiased;
 }
 a {
-  @apply text-blue-700 hover:underline;
+  @apply text-brand-700 hover:underline;
 }
 .card {
-  @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm;
+  @apply rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_16px_rgba(15,23,42,0.04)];
+}
+.card-hover {
+  @apply transition hover:-translate-y-0.5 hover:border-brand-500/40 hover:shadow-[0_8px_24px_rgba(79,70,229,0.12)];
 }
 .btn {
-  @apply inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white no-underline shadow-sm transition hover:bg-brand-700 hover:no-underline disabled:opacity-50;
 }
 .btn-secondary {
-  @apply inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 no-underline transition hover:bg-slate-50 hover:no-underline;
+}
+.btn-ghost {
+  @apply inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-slate-600 no-underline hover:bg-slate-100 hover:no-underline;
 }
 .field {
-  @apply mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm;
+  @apply mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-[15px] shadow-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-100;
 }
 .label {
   @apply block text-sm font-medium text-slate-700;
+}
+.eyebrow {
+  @apply text-xs font-semibold uppercase tracking-wider text-slate-500;
+}
+.chip {
+  @apply inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm font-medium text-slate-700 no-underline transition hover:border-slate-300 hover:bg-slate-50 hover:no-underline;
+}
+.chip-active {
+  @apply border-brand-600 bg-brand-600 text-white hover:bg-brand-700;
+}
+.seg {
+  @apply inline-flex rounded-xl bg-slate-100 p-1 text-sm;
+}
+.seg label {
+  @apply cursor-pointer rounded-lg px-3 py-1.5 font-medium text-slate-600 has-[:checked]:bg-white has-[:checked]:text-slate-900 has-[:checked]:shadow-sm;
+}
+.seg input {
+  @apply sr-only;
+}
+}
+
+/* Leaflet: our own vehicle and station markers. OpenStreetMap's free tiles, muted, so the
+   coloured lines and vehicles stand out (CARTO's light tiles now need an API key). */
+.tiq-map .leaflet-tile-pane {
+  filter: grayscale(1) brightness(1.08) contrast(0.85);
+  opacity: 0.85;
+}
+.tiq-vehicle {
+  background: transparent;
+  border: 0;
+}
+.leaflet-container {
+  font: inherit;
+}
+.leaflet-popup-content-wrapper {
+  @apply rounded-xl;
 }

@@ -114,6 +114,46 @@ def pg_url():
         admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
 
 
+def _stop(stop_id, name, parent=None, lat=42.35, lon=-71.06):
+    rel = {"parent_station": {"data": {"id": parent, "type": "stop"} if parent else None}}
+    attrs = {"name": name, "latitude": lat, "longitude": lon, "wheelchair_boarding": 1}
+    return {"type": "stop", "id": stop_id, "attributes": attrs, "relationships": rel}
+
+
+# One pattern: platform 70075 (Park Street) then 70077 (Downtown Crossing), shape = Google's
+# polyline example (three points).
+ROUTE_PATTERNS = {
+    "data": [
+        {
+            "id": "Red-1-0",
+            "attributes": {"name": "Alewife - Ashmont", "direction_id": 0, "sort_order": 1},
+            "relationships": {"representative_trip": {"data": {"id": "t-red", "type": "trip"}}},
+        }
+    ],
+    "included": [
+        {
+            "type": "trip",
+            "id": "t-red",
+            "attributes": {"headsign": "Ashmont", "direction_id": 0},
+            "relationships": {
+                "shape": {"data": {"id": "sh1", "type": "shape"}},
+                "stops": {
+                    "data": [
+                        {"id": "70075", "type": "stop"},
+                        {"id": "70077", "type": "stop"},
+                    ]
+                },
+            },
+        },
+        {"type": "shape", "id": "sh1", "attributes": {"polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"}},
+        _stop("70075", "Park Street", "place-pktrm"),
+        _stop("70077", "Downtown Crossing", "place-dwnxg"),
+        _stop("place-pktrm", "Park Street", lat=42.3564, lon=-71.0624),
+        _stop("place-dwnxg", "Downtown Crossing", lat=42.3555, lon=-71.0602),
+    ],
+}
+
+
 class Upstream:
     """Fake MBTA V3 + Open-Meteo. `calls` counts requests per path."""
 
@@ -166,14 +206,97 @@ class Upstream:
                                 "severity": 5,
                                 "lifecycle": "NEW",
                                 "header": "Red Line delays",
-                                "active_period": [{"start": "2026-12-24T00:00:00-05:00"}],
+                                "active_period": [{"start": "2026-01-01T00:00:00-05:00"}],
+                                "informed_entity": [{"route": "Red", "route_type": 1}],
                             },
-                        }
+                        },
+                        {
+                            "id": "a2",
+                            "attributes": {
+                                "effect": "ELEVATOR_CLOSURE",
+                                "severity": 3,
+                                "header": "Park Street elevator 804 unavailable",
+                                "active_period": [{"start": "2026-01-01T00:00:00-05:00"}],
+                                "informed_entity": [
+                                    {"stop": "place-pktrm", "route": "Red", "facility": "804"},
+                                    {"stop": "place-pktrm", "route": "Green-B"},
+                                ],
+                            },
+                        },
                     ]
                 },
             )
+        if path == "/routes":
+            route = {"color": "DA291C", "text_color": "FFFFFF", "type": 1, "sort_order": 10010}
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "Red", "attributes": {**route, "long_name": "Red Line"}},
+                        {
+                            "id": "742",
+                            "attributes": {
+                                **route,
+                                "type": 3,
+                                "short_name": "SL2",
+                                "long_name": "Design Center - South Station",
+                                "color": "7C878E",
+                                "sort_order": 10051,
+                            },
+                        },
+                        {
+                            "id": "39",
+                            "attributes": {
+                                **route,
+                                "type": 3,
+                                "short_name": "39",
+                                "long_name": "Forest Hills - Back Bay Station",
+                                "color": "FFC72C",
+                                "sort_order": 50390,
+                            },
+                        },
+                    ]
+                },
+            )
+        if path == "/route_patterns":
+            if request.url.params.get("filter[route]") == "Nope":
+                return httpx.Response(200, json={"data": []})
+            canonical = request.url.params.get("filter[canonical]") == "true"
+            if request.url.params.get("filter[route]") == "39":
+                if canonical:
+                    return httpx.Response(200, json={"data": []})  # buses have no canonical
+                common = ROUTE_PATTERNS["data"][0]
+                common = {**common, "attributes": {**common["attributes"], "typicality": 1}}
+                common["relationships"] = {
+                    **common["relationships"],
+                    "route": {"data": {"id": "39", "type": "route"}},
+                }
+                rare = {**common, "id": "39-rare"}
+                rare["attributes"] = {**common["attributes"], "typicality": 3}
+                other = {**common, "id": "38-interlined"}  # another route's pattern
+                other["relationships"] = {
+                    **common["relationships"],
+                    "route": {"data": {"id": "38", "type": "route"}},
+                }
+                data = [other, rare, common]
+                return httpx.Response(200, json={**ROUTE_PATTERNS, "data": data})
+            return httpx.Response(200, json=ROUTE_PATTERNS)
         if path == "/vehicles":
-            return httpx.Response(200, json={"data": []})
+            routes = request.url.params.get("filter[route]", "").split(",")
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": f"v-{r}",
+                            "attributes": {"latitude": 42.35, "longitude": -71.06, "bearing": 90},
+                            "relationships": {"route": {"data": {"id": r, "type": "route"}}},
+                        }
+                        for r in routes
+                        if r != "Nothing"
+                    ]
+                },
+            )
         if path == "/v1/forecast":
             hours = pd.date_range("2026-12-23", periods=96, freq="h")
             return httpx.Response(

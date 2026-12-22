@@ -2,7 +2,7 @@
 
 **Boston transit reliability, measured, not scheduled.** TransitIQ tells MBTA riders when the train *actually* comes, gives each rider a "leave by" time they can trust, and surfaces problems the official apps don't show: ghost trips, bus bunching, and elevator outages.
 
-> **Status:** Phase 9 (web app: sign-in, saved commutes, Leave-By Planner, line and station pages, live map, Accessibility Watch, Ghost Trip leaderboard).
+> **Status:** Phase 9.5 (trips with changes and Green Line branches, "best time to go", live line status, step-free warnings, a network map of every mode, line report cards, installable app).
 >
 > **dbt docs:** https://jinam-shah.github.io/transitiq/ (schema, lineage and tests; row counts there come from a small synthetic sample, not real data).
 
@@ -186,13 +186,18 @@ Interactive docs at http://localhost:8000/docs. Every `/v1` endpoint works witho
 | Endpoint | What it answers |
 |---|---|
 | `GET /v1/planner/leave-by` | "Leave by 8:24 to arrive by 9:00 on 90% of days like this one", from the Phase 7 models, the schedule profile, the weather forecast and live alerts, with the timetable's answer for comparison |
-| `GET /v1/planner/stations` | Station pairs the planner can answer for |
+| `GET /v1/planner/trip` | Any two subway stations, with up to 3 changes: each leg with its Green Line branches, platform times and spread (D-035) |
+| `GET /v1/planner/sweet-spot` | The same trip for every 15 minutes in a window: when it is quickest to travel |
+| `GET /v1/planner/stations` | Stations the planner can answer for |
+| `GET /v1/network/routes`, `/routes/{id}` | Every MBTA route (subway, Green branches, Silver Line, bus, Commuter Rail, ferry); track shapes and ordered stations |
+| `GET /v1/live/status` | How each subway line is running now: normal, notice, delays, major |
+| `GET /v1/live/accessibility` | Elevator, escalator and access alerts now, optionally for given stations |
 | `GET /v1/routes`, `/v1/routes/{id}` | On-time rate, headway adherence, bunching and ghost rate, overall and by 15-minute bucket |
 | `GET /v1/stations`, `/v1/stations/{id}` | Search; expected wait by time of day; elevator and escalator outages now |
 | `GET /v1/ghost-trips/leaderboard`, `/summary` | Routes whose scheduled trips most often never ran |
 | `GET /v1/bunching/leaderboard` | Routes with the most bunching events |
 | `GET /v1/accessibility/outages` | Elevator and escalator outages, active or recent |
-| `GET /v1/live/predictions`, `/vehicles`, `/alerts` | MBTA V3 data through a cache (20 / 10 / 60 s), so many riders cost one upstream call |
+| `GET /v1/live/predictions`, `/vehicles`, `/alerts` | MBTA V3 data through a cache (20 / 10 / 60 s), so many riders cost one upstream call; vehicles for up to 12 routes in one call |
 | `GET /v1/meta`, `/health` | Data freshness, model calibration, dependencies |
 
 The API reads only the published gold tables (aggregates, no rider data) and the model export; it never touches the DuckDB warehouse (D-032). Latency is in [METRICS.md](METRICS.md#api-phase-8).
@@ -207,13 +212,16 @@ Set `NEXTAUTH_SECRET` in `.env`, plus `DEMO_LOGIN_PASSWORD` (a local demo accoun
 
 | Page | What it shows |
 |---|---|
-| `/plan` | The Leave-By Planner: leave-by time, typical and bad-day trip, the spread, and what the timetable alone would say |
-| `/commutes` | Saved commutes (sign-in required) with the next leave-by time for each; export as JSON, delete one or all |
-| `/lines/[id]` | On-time rate, headway adherence and bunching by 15-minute bucket, by day type |
-| `/stations/[id]` | Live next trains, elevator/escalator outages now, expected wait by time of day |
-| `/map` | Live vehicle positions by line (OpenStreetMap tiles), refreshed every 15 s |
-| `/accessibility` | Elevators and escalators out of service now |
-| `/ghost-trips` | Routes whose scheduled trips most often never ran |
+| `/` | Live status of every subway line, your next saved trip with a countdown, a quick planner |
+| `/plan` | Type-ahead stations ("LMA" works), trips with changes as a step-by-step timeline with branch chips, elevator warnings, what the timetable would say, and "When is it best to go?" |
+| `/commutes` ("My trips") | Saved trips (sign-in required), soonest first, each with its next leave-by time; save straight from the planner; export as JSON, delete one or all |
+| `/map` | Track shapes in line colours, stations (tap for next arrivals), vehicles pointing their way; all subway, Green B/C/D/E, Silver Line, any Commuter Rail line or bus route; nearest station from your location |
+| `/lines`, `/lines/[id]` | Report cards: a grade, the best and worst hours, hour-by-hour regularity and bunching, live alerts, stations |
+| `/stations`, `/stations/[id]` | Search and A-Z list; live arrivals, elevator status, typical wait by hour, plan from or to here |
+| `/accessibility` | Elevators and escalators out now (live MBTA alerts), longest-running outages |
+| `/ghost-trips` | What a ghost trip is, how we count them, and the routes with the most |
+
+**Install it as an app:** open the site in Chrome or Edge (desktop or Android) and choose *Install TransitIQ* (the prompt, or the install icon in the address bar); on iPhone use Safari's *Share, Add to Home Screen*. It opens full screen with a bottom tab bar; recently opened pages work offline (the service worker runs in production builds only).
 
 The browser talks only to the Next.js server; the server calls the API with its key and keeps saved commutes in Postgres (`app` schema), never in the public API (D-034).
 
@@ -252,7 +260,7 @@ GitHub Actions runs Ruff, pytest (including moto-mocked Lambda tests), `terrafor
 - No public per-day bus history was found; bus reliability will come from our own GTFS-Realtime sampling (Phase 6).
 - Airflow runs in single-container `standalone` mode with login disabled. Local development only.
 - The API's rate limits live in memory, so they are per process; fine for one free-tier instance, not for several (D-032).
-- The planner answers direct trips on one subway line; trips with a transfer come later (D-032).
+- The planner covers the subway, with up to 3 changes; buses, Silver Line, Commuter Rail and ferries are live only (map, arrivals), because there is no public history to train on (D-035).
 - Sign-in is GitHub OAuth or a demo account; there is no email/password sign-up (D-034).
 - The models cover the subway only (LAMP history). Bus, commuter rail and ferry have no public per-day history (D-027).
 - Training uses observed weather; the planner will use a forecast, which is less accurate. Recent delay is known only for "leave now" plans; for a future date it is set to typical (D-027).

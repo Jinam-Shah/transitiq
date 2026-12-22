@@ -9,7 +9,7 @@ Endpoints, licenses and limits below were checked on the providers' own pages an
 | LAMP subway on-time performance | `https://performancedata.mbta.com/lamp/subway-on-time-performance-v1/index.csv` → one Parquet per service date | MassDOT Developers License Agreement | Daily (files for 2019-09-15 onward; old dates are sometimes republished) | None published; we use 4 parallel downloads | **Historical backbone:** travel times, headways, dwell times, scheduled vs actual | `transitiq-ingest lamp-subway` |
 | LAMP alerts history | `https://performancedata.mbta.com/lamp/tableau/alerts/LAMP_RT_ALERTS.parquet` (~134 MB) | MassDOT Developers License Agreement | Replaced in place (daily at time of checking) | None published; we fetch at most weekly | Alert history, elevator/escalator outage history (Accessibility Watch) | `transitiq-ingest lamp-alerts` |
 | MBTA GTFS static | `https://cdn.mbta.com/MBTA_GTFS.zip` (~23 MB) | MassDOT Developers License Agreement | When the schedule changes | n/a (file); we skip unchanged ETags | Schedule baseline, routes/stops/trips dimensions | `transitiq-ingest gtfs-static` |
-| MBTA V3 API | `https://api-v3.mbta.com` (`/alerts`, `/facilities`, later `/predictions`, `/vehicles`) | MassDOT Developers License Agreement | Real time | **1,000 req/min with a free key**; responses without a key reported `x-ratelimit-limit: 20` (per minute) | Live alert and facility snapshots; live app views (Phase 8) | `transitiq-ingest v3 …` and the ingest Lambda |
+| MBTA V3 API | `https://api-v3.mbta.com` (`/alerts`, `/facilities`, `/predictions`, `/vehicles`, `/routes`, `/route_patterns` with shapes and stops) | MassDOT Developers License Agreement | Real time | **1,000 req/min with a free key**; responses without a key reported `x-ratelimit-limit: 20` (per minute) | Live alert and facility snapshots; live app views (Phase 8) | `transitiq-ingest v3 …` and the ingest Lambda |
 | MBTA GTFS-Realtime | `https://cdn.mbta.com/realtime/VehiclePositions.pb`, `TripUpdates.pb` (protobuf, no key needed) | MassDOT Developers License Agreement | Feed header updates every few seconds | None published; we poll every 30 s | Ghost trips, live bus bunching | `transitiq-realtime collect` (checked 2026-11-09: 618 vehicles, 1,320 trip updates, 69 KB / 819 KB) |
 | Open-Meteo Historical Weather API | `https://archive-api.open-meteo.com/v1/archive` | Free for **non-commercial** use only; data under **CC BY 4.0** (attribution required) | Hourly; the archive lags real time by several days | < 10,000 calls/day, 5,000/hour, 600/minute | Weather features and weather-impact analysis | `transitiq-ingest weather` (one call per month) |
 | Bluebikes GBFS | `https://gbfs.bluebikes.com/gbfs/gbfs.json` | Bluebikes Data License Agreement (free; no standalone redistribution; no Bluebikes name/logo without permission) | ~1 minute | Not published | Backup options in Commute Guard alerts | Phase 10 |
@@ -45,6 +45,10 @@ source=mbta_v3_facilities/snapshot_date=YYYY-MM-DD/facilities_<timestamp>.json
 
 - **Bus history:** LAMP publishes subway on-time performance per day, but we found no equivalent public per-day bus file (`lamp/bus_vehicle_events/index.csv` returned 403). Bus reliability will come from our own GTFS-Realtime sampling (Phase 6), so bus history will be shorter than subway history.
 - **Commuter rail** history is not in the LAMP subway files.
+
+## Map tiles
+
+OpenStreetMap standard tiles (`tile.openstreetmap.org`), © OpenStreetMap contributors, ODbL; used from the browser with attribution under the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). CARTO's basemaps were considered but now require an API key (D-035).
 
 ## Attribution (app footer, Phase 9)
 
