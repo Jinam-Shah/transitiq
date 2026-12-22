@@ -55,16 +55,18 @@ DAILY_STEPS: tuple[Step, ...] = (
     ),
     Step(
         "ingest_lamp_subway",
-        ("ingest", "lamp-subway", "--days", "7"),
+        ("ingest", "lamp-subway", "--days", "7", "--catch-up"),
         retries=2,
-        doc="Last 7 service days, so late or republished LAMP files are picked up.",
+        doc="Last 7 service days (late or republished files), or from the newest day in bronze "
+        "after a break (D-031).",
     ),
     Step(
         "ingest_weather",
-        ("ingest", "weather", "--days", "14"),
+        ("ingest", "weather", "--days", "14", "--catch-up"),
         retries=2,
         timeout_minutes=15,
-        doc="Last 14 days of Open-Meteo history (the archive lags by several days).",
+        doc="Last 14 days of Open-Meteo history (the archive lags by several days), or from the "
+        "newest month in bronze after a break (D-031).",
     ),
     Step(
         "ingest_lamp_alerts",

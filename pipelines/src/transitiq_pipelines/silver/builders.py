@@ -736,6 +736,9 @@ def build_gtfs_stops_history(ctx: SilverContext) -> TableStats:
         ckpt.mark(
             "all",
             signature=signature,
+            rows_in=stats.rows_in,
+            valid=merged.num_rows,
+            quarantined=stats.rows_quarantined,
             feeds=len(metas),
             stops=merged.num_rows,
             retired=merged.num_rows - pc.sum(current).as_py(),
