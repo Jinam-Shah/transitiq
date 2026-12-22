@@ -2,7 +2,7 @@
 
 **Boston transit reliability, measured, not scheduled.** TransitIQ tells MBTA riders when the train *actually* comes, gives each rider a "leave by" time they can trust, and surfaces problems the official apps don't show: ghost trips, bus bunching, and elevator outages.
 
-> **Status:** Phase 8 (FastAPI backend: Leave-By Planner, reliability endpoints, cached live MBTA proxy, API keys).
+> **Status:** Phase 9 (web app: sign-in, saved commutes, Leave-By Planner, line and station pages, live map, Accessibility Watch, Ghost Trip leaderboard).
 >
 > **dbt docs:** https://jinam-shah.github.io/transitiq/ (schema, lineage and tests; row counts there come from a small synthetic sample, not real data).
 
@@ -24,7 +24,7 @@ This table is kept honest as the project grows. "LocalStack" means an AWS emulat
 | Model training (`transitiq-ml`, weekly DAG `transitiq_weekly_ml`) | `pipelines` / Airflow containers on the laptop; models and MLflow store on the `warehouse` volume | Built (Phase 7) |
 | Gold tables for the app | Local Docker Postgres always; **Neon free tier** when `NEON_DATABASE_URL` is set (`transitiq-gold publish`) | Built (Phase 5) |
 | Backend API (`transitiq-api`, FastAPI) | Local Docker `api` service on port 8000 (Phase 8); Render free tier planned for Phase 12 | Built locally (Phase 8) |
-| Frontend | Vercel free tier | Planned |
+| Frontend (`web/`, Next.js) | Local Docker `web` service on port 3000 (Phase 9); Vercel free tier planned for Phase 12 | Built locally (Phase 9) |
 | Scheduled production jobs | GitHub Actions schedules | Planned |
 
 ## Repository layout
@@ -197,6 +197,26 @@ Interactive docs at http://localhost:8000/docs. Every `/v1` endpoint works witho
 
 The API reads only the published gold tables (aggregates, no rider data) and the model export; it never touches the DuckDB warehouse (D-032). Latency is in [METRICS.md](METRICS.md#api-phase-8).
 
+## Web app (Phase 9)
+
+```powershell
+docker compose up -d --build web          # http://localhost:3000 (needs the api service and an exported model)
+```
+
+Set `NEXTAUTH_SECRET` in `.env`, plus `DEMO_LOGIN_PASSWORD` (a local demo account) and/or `GITHUB_ID` / `GITHUB_SECRET` (a free GitHub OAuth app) to sign in, and `TRANSITIQ_API_KEY` (from `transitiq-api create-key`) so the web server gets the higher API limit.
+
+| Page | What it shows |
+|---|---|
+| `/plan` | The Leave-By Planner: leave-by time, typical and bad-day trip, the spread, and what the timetable alone would say |
+| `/commutes` | Saved commutes (sign-in required) with the next leave-by time for each; export as JSON, delete one or all |
+| `/lines/[id]` | On-time rate, headway adherence and bunching by 15-minute bucket, by day type |
+| `/stations/[id]` | Live next trains, elevator/escalator outages now, expected wait by time of day |
+| `/map` | Live vehicle positions by line (OpenStreetMap tiles), refreshed every 15 s |
+| `/accessibility` | Elevators and escalators out of service now |
+| `/ghost-trips` | Routes whose scheduled trips most often never ran |
+
+The browser talks only to the Next.js server; the server calls the API with its key and keeps saved commutes in Postgres (`app` schema), never in the public API (D-034).
+
 ## AWS ingestion design (on LocalStack)
 
 EventBridge schedules trigger an **ingest** Lambda that writes raw files to the **bronze** bucket: live MBTA V3 alert snapshots every 30 minutes, the facility list daily, and a daily heartbeat. Each new bronze NDJSON file triggers a **validate** Lambda that writes valid rows (with lineage columns) to **silver** and rejected rows (with a reason) to **quarantine**. Failed async events go to an **SQS dead-letter queue**. Details and diagram: [infra/terraform/README.md](infra/terraform/README.md).
@@ -233,6 +253,7 @@ GitHub Actions runs Ruff, pytest (including moto-mocked Lambda tests), `terrafor
 - Airflow runs in single-container `standalone` mode with login disabled. Local development only.
 - The API's rate limits live in memory, so they are per process; fine for one free-tier instance, not for several (D-032).
 - The planner answers direct trips on one subway line; trips with a transfer come later (D-032).
+- Sign-in is GitHub OAuth or a demo account; there is no email/password sign-up (D-034).
 - The models cover the subway only (LAMP history). Bus, commuter rail and ferry have no public per-day history (D-027).
 - Training uses observed weather; the planner will use a forecast, which is less accurate. Recent delay is known only for "leave now" plans; for a future date it is set to typical (D-027).
 

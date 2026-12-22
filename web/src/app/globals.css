@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+a {
+  @apply text-blue-700 hover:underline;
+}
+.card {
+  @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm;
+}
+.btn {
+  @apply inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50;
+}
+.btn-secondary {
+  @apply inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100;
+}
+.field {
+  @apply mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm;
+}
+.label {
+  @apply block text-sm font-medium text-slate-700;
+}

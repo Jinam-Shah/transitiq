@@ -162,6 +162,14 @@ After D-033 on **42 real days** (2026-11-10 to 2026-12-21), 10 held-out days:
 | 2026-12-22 | Live MBTA cache | 200 requests to `/v1/live/alerts` -> 1 upstream call | SANDBOX | same |
 | 2026-12-22 | Tests | 19 API tests (unit, planner on a trained model, every endpoint against Postgres 16) + `scripts/check_api_sample.py` (11 checks against the sample's real published gold) ; full suite 197 passed | SANDBOX and CI | `pytest` |
 
+## Web app (Phase 9)
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-22 | Done-when check in a real browser | Signed out, `/commutes` redirects to sign-in; demo sign-in; saved "Work: Davis to Park Street, arrive 9:00 weekdays, 8 min walk"; page showed "Leave by 8:28 AM to arrive by 9:00 AM on 90% of days"; export returned it; "Delete all" emptied the list | SANDBOX (Chromium via Playwright; standalone Next.js server, real API, 42-day real gold and model) | e2e script run during the build of Phase 9 |
+| 2026-12-22 | Tests | 14 Vitest tests (formatting and next-trip dates incl. daylight-saving, LeaveByCard, BucketChart, commute validation, API URLs, demo password); typecheck; production build | SANDBOX and CI | `npm test`, `npm run typecheck`, `npm run build` |
+| 2026-12-22 | Standalone server size | 65 MB (`.next/standalone` + static) | SANDBOX | `du -sh` |
+
 ## Sections to fill as phases complete
 
 - dbt: model and test counts (Phase 4)
