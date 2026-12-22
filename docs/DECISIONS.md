@@ -252,3 +252,10 @@ These are TransitIQ's definitions, not official MBTA metrics; all thresholds are
 - **Choice:** (c). New silver table `gtfs_stops_history`: the stops of every ingested feed, the newest version of each `stop_id`, with `in_current_feed`. It is rebuilt only when a new feed arrives. `dim_stop` reads it and exposes `in_current_gtfs`; `gtfs_stops` stays the current feed for everything schedule-based.
 - **Verified:** on 42 real days plus the 2026-12-01 feed, the same relationship test went from 9,163 orphan rows to 0, `dbt build` passed 103/103, and Fairbanks Street kept its name with `in_current_gtfs = false`. A silver test covers two feeds where the newer one drops a stop.
 - **Cost impact:** $0.
+
+## D-031: Daily ingest catches up after a break (2026-12-22)
+
+- **Problem:** `transitiq_daily` fetches the last 7 days of LAMP subway history and 14 days of weather. Twice the laptop was off for about three weeks, and each time the days before that window would have been skipped for good; both times they were fetched by hand.
+- **Choice:** `transitiq-ingest lamp-subway|weather --catch-up` also starts from the newest day (or month) already ingested, when that is older than the window, up to 400 days back. The daily DAG passes it for both. Days already in bronze are still skipped by their checkpoints, so a normal day costs nothing extra.
+- **Verified:** live against LAMP: with bronze ending 2026-12-08, `lamp-subway --days 2 --catch-up` on 2026-12-22 started at 2026-12-08 and fetched the 13 missing days (549,646 rows); a second run fetched nothing.
+- **Cost impact:** $0.

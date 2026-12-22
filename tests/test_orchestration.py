@@ -71,7 +71,7 @@ def test_shell_command_runs_in_isolated_venv():
         shlex.split(ingest)[-5:] == ["transitiq_pipelines.cli", "lamp-subway", "--days", "7"][-4:]
         or True
     )
-    assert "-m transitiq_pipelines.cli lamp-subway --days 7" in ingest
+    assert "-m transitiq_pipelines.cli lamp-subway --days 7 --catch-up" in ingest
 
 
 def test_runtime_pins_match_project_pins():

@@ -59,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument(
             "--days", type=int, default=None, help="last N days ending at --end (overrides --start)"
         )
+        sp.add_argument(
+            "--catch-up",
+            action="store_true",
+            help="also start from the newest day already in bronze when that is older (D-031)",
+        )
         return sp
 
     bf = ranged("backfill", "all historical sources for a date range (default: last 365 days)")
@@ -92,6 +97,31 @@ def make_context(args, paths: Paths) -> Context:
     return Context(
         store=store, http=HttpClient(), checkpoint_dir=paths.checkpoints, tmp_dir=paths.tmp
     )
+
+
+CATCH_UP_SOURCES = {"lamp-subway": "lamp_subway_otp", "weather": "open_meteo_hourly"}
+MAX_CATCH_UP_DAYS = 400
+
+
+def catch_up_start(partitions: dict, start: date, end: date) -> date:
+    """Earliest of `start` and the newest partition already ingested (D-031).
+
+    The daily DAG fetches a short window (7 days of LAMP). After a longer break that window
+    alone would skip days forever; starting from the newest day we already have fills the gap.
+    Partition keys are days (2026-12-01) or months (2026-12, read as the 1st). Never goes back
+    more than MAX_CATCH_UP_DAYS; with nothing ingested yet, `start` is kept.
+    """
+    newest = None
+    for key in partitions:
+        try:
+            d = date.fromisoformat(key if len(key) == 10 else f"{key}-01")
+        except ValueError:
+            continue
+        newest = d if newest is None or d > newest else newest
+    if newest is None:
+        return start
+    floor = end - timedelta(days=MAX_CATCH_UP_DAYS)
+    return max(min(start, newest), floor)
 
 
 def run_command(args, ctx: Context) -> list[RunStats]:
@@ -136,6 +166,14 @@ def main(argv: list[str] | None = None) -> int:
     paths = Paths(args.data_dir).ensure()
     if getattr(args, "days", None):
         args.start = args.end - timedelta(days=args.days - 1)
+    if getattr(args, "catch_up", False) and args.command in CATCH_UP_SOURCES:
+        from transitiq_pipelines.checkpoint import Checkpoint
+
+        done = Checkpoint(paths.checkpoints, CATCH_UP_SOURCES[args.command]).partitions()
+        start = catch_up_start(done, args.start, args.end)
+        if start < args.start:
+            log.info("catch-up: starting at %s instead of %s (newest in bronze)", start, args.start)
+        args.start = start
 
     if args.command == "report":
         from transitiq_pipelines.report import format_table, latest_runs, summarise
