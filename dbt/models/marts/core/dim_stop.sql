@@ -9,5 +9,7 @@ select
     location_type,
     wheelchair_boarding,
     municipality,
-    vehicle_type
-from {{ ref('stg_gtfs_stops') }}
+    vehicle_type,
+    in_current_feed as in_current_gtfs
+-- every stop of every GTFS feed ingested, so history at closed stops keeps its stop (D-030)
+from {{ ref('stg_gtfs_stops_history') }}

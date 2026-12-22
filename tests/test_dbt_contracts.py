@@ -15,6 +15,7 @@ DUCKDB = {
     "int32": "integer",
     "int64": "bigint",
     "double": "double",
+    "bool": "boolean",
     "date32[day]": "date",
     "timestamp[us, tz=UTC]": "timestamptz",
 }

@@ -71,6 +71,28 @@ class Warehouse:
     def replace_all(self, name: str, contract: pa.Schema, data: pa.Table) -> None:
         self.table(name, contract).overwrite(data.cast(contract), overwrite_filter=AlwaysTrue())
 
+    def replace_all_batches(self, name: str, contract: pa.Schema, batches) -> int:
+        """Replace the whole table from an iterator of Arrow tables, in ONE Iceberg commit.
+
+        The first batch overwrites, the rest append, all inside one transaction: readers see
+        the old table until the commit and the complete new one after it, and only one batch
+        is in memory at a time (D-029). Returns the number of rows written.
+        """
+        table = self.table(name, contract)
+        written = 0
+        with table.transaction() as tx:
+            first = True
+            for batch in batches:
+                if first:
+                    tx.overwrite(batch, overwrite_filter=AlwaysTrue())
+                    first = False
+                else:
+                    tx.append(batch)
+                written += batch.num_rows
+            if first:  # no rows at all: still replace the old contents
+                tx.overwrite(contract.empty_table(), overwrite_filter=AlwaysTrue())
+        return written
+
     def replace_partitions(
         self, name: str, contract: pa.Schema, column: str, values: list[str], data: pa.Table
     ) -> None:

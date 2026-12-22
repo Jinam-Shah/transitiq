@@ -82,6 +82,11 @@ models:
         data_type: varchar
       - name: vehicle_type
         data_type: integer
+      - name: in_current_gtfs
+        data_type: boolean
+        description: False for stops MBTA has removed from the current GTFS feed (closed or renumbered); kept so history at them still joins (D-030).
+        data_tests:
+          - not_null
   - name: dim_time_bucket
     description: One row per 15 minutes of the local day (96 rows).
     columns:

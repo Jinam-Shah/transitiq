@@ -237,3 +237,18 @@ These are TransitIQ's definitions, not official MBTA metrics; all thresholds are
 - **Trade-off:** a route whose entire service vanished for a whole day (no vehicle at all) is not counted as ghosts; that case is visible as an outage, not as individual ghost trips. Excluding the three shuttles from the existing numbers gives 23 ghosts in 6,891 judged bus trips (0.33%).
 - **Cost impact:** $0.
 
+
+## D-029: Silver caps DuckDB memory and streams the alerts file into Iceberg (2026-12-03)
+
+- **Problem:** After three weeks without runs, `silver_build` was killed by the kernel (exit code -9, out of memory). The weekly MBTA alerts file had changed, so all its rows were rebuilt at once. Measured on the real 5,171,976-row file: **6.3 GB peak** (an uncapped in-memory DuckDB stage, the full Arrow result, a cast copy, and PyIceberg's write buffers), in a Docker Desktop VM of 7.27 GB shared with Airflow, Postgres and other projects.
+- **Choice:** every silver DuckDB connection gets the same memory cap as dbt (`TRANSITIQ_DUCKDB_MEMORY`, default 2GB), threads (`TRANSITIQ_DUCKDB_THREADS`) and a spill directory, so it writes to disk instead of growing. The alerts table is written through `split_stream`: valid rows leave DuckDB in 250,000-row batches and go into Iceberg in **one transaction** (first batch overwrites, the rest append), so only one batch is in Python memory and readers see either the old table or the complete new one.
+- **Measured:** 5,171,976 rows: 2.7 GB peak with a 2GB cap, 1.8 GB with 1GB (was 6.3 GB), same 5,171,906 valid rows. On 2026-12-22 the file had grown to 5,326,527 rows: 2.9 GB peak, 17 s.
+- **Cost impact:** $0.
+
+## D-030: The stop dimension keeps every stop from every GTFS feed (2026-12-03)
+
+- **Problem:** The first DAG run after the gap then failed in `dbt_build`: about 82,000 travel-time and headway rows pointed to stops missing from `dim_stop`. MBTA's feed of 2026-12-01 ("Fall 2026 ... version D") removed 9 stop ids the previous feed had, including **Fairbanks Street** on the Green Line C branch (`70227`, `70228`, `place-fbkst`) and 6 commuter-rail stop ids. Silver kept only the newest feed, so a year of history at Fairbanks lost its stop.
+- **Options:** (a) relax the relationship tests (hides real breakage); (b) add "unknown" placeholder stops from the facts (no names or locations); (c) build stops from every GTFS feed in bronze, which is immutable and still holds each one.
+- **Choice:** (c). New silver table `gtfs_stops_history`: the stops of every ingested feed, the newest version of each `stop_id`, with `in_current_feed`. It is rebuilt only when a new feed arrives. `dim_stop` reads it and exposes `in_current_gtfs`; `gtfs_stops` stays the current feed for everything schedule-based.
+- **Verified:** on 42 real days plus the 2026-12-01 feed, the same relationship test went from 9,163 orphan rows to 0, `dbt build` passed 103/103, and Fairbanks Street kept its name with `in_current_gtfs = false`. A silver test covers two feeds where the newer one drops a stop.
+- **Cost impact:** $0.

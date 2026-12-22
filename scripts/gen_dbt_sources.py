@@ -23,6 +23,8 @@ DESCRIPTIONS = {
     "facilities": "Elevators and escalators (MBTA V3 API snapshot).",
     "gtfs_routes": "GTFS routes (current MBTA feed).",
     "gtfs_stops": "GTFS stops, platforms and stations.",
+    "gtfs_stops_history": "Every stop of every GTFS feed ingested (newest version of each), with "
+    "in_current_feed; keeps closed stops for history (D-030).",
     "gtfs_trips": "GTFS scheduled trips.",
     "gtfs_stop_times": "GTFS scheduled stop times.",
     "gtfs_calendar": "GTFS weekly service calendars.",

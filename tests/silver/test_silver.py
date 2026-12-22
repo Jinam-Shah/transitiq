@@ -292,13 +292,14 @@ def test_schema_drift_fails_partition_and_keeps_old_data(silver):
     assert make().warehouse.record_count("subway_events") == 1
 
 
-def gtfs_zip():
+def gtfs_zip(stops=None):
     files = {
         "feed_info.txt": "feed_publisher_name,feed_version\nMBTA,Fall 2026\n",
         "routes.txt": (
             "route_id,agency_id,route_long_name,route_type\nRed,1,Red Line,1\nBad,1,X,subway\n"
         ),
-        "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\n1,Park,42.35,-71.06\n,NoId,42,-71\n",
+        "stops.txt": stops
+        or "stop_id,stop_name,stop_lat,stop_lon\n1,Park,42.35,-71.06\n,NoId,42,-71\n",
         "trips.txt": (
             "route_id,service_id,trip_id,trip_headsign,direction_id\n"
             'Red,wk,t1,"Burlington via Medford Square, West Cummings & Woburn (Express)",0\n'
@@ -342,6 +343,30 @@ def test_gtfs_rules(silver):
     assert times[0]["feed_version"] == "Fall 2026"
     cal = make().warehouse.read("gtfs_calendar").to_pylist()[0]
     assert str(cal["start_date"]) == "2026-11-01"
+
+
+@windows_skip
+def test_stop_history_keeps_stops_removed_from_newer_feeds(silver):
+    """MBTA dropped Fairbanks Street from its 2026-12-01 feed; history still stops there."""
+    from transitiq_pipelines.silver.builders import build_gtfs_stops_history
+
+    store, make = silver
+    old = "stop_id,stop_name,stop_lat,stop_lon\n1,Park,42.35,-71.06\n70227,Fairbanks,42.3,-71.1\n"
+    new = "stop_id,stop_name,stop_lat,stop_lon\n1,Park Street,42.35,-71.06\n2,New,42.4,-71.2\n"
+    for day, stops in (("2026-11-06", old), ("2026-12-03", new)):
+        store.put_bytes(
+            f"source=gtfs_static/fetched_date={day}/MBTA_GTFS.zip",
+            gtfs_zip(stops),
+            {"source": "gtfs_static", "feed_version": day, "fetched_at": day},
+        )
+    stats = build_gtfs_stops_history(make())
+    assert stats.ok, stats.failures
+    rows = {r["stop_id"]: r for r in make().warehouse.read("gtfs_stops_history").to_pylist()}
+    assert set(rows) == {"1", "2", "70227"}
+    assert rows["1"]["stop_name"] == "Park Street" and rows["1"]["in_current_feed"]  # newest wins
+    assert rows["70227"]["stop_name"] == "Fairbanks" and not rows["70227"]["in_current_feed"]
+    assert rows["70227"]["feed_version"] == "2026-11-06"
+    assert build_gtfs_stops_history(make()).partitions_skipped == 1  # same feeds: no rebuild
 
 
 @windows_skip
@@ -458,6 +483,46 @@ def test_alert_rules(tmp_path):
         "end_before_start": 1,
         "missing_field:effect": 1,
     }
+
+    # the streamed path used for the real 5M-row file gives the same answer, in batches
+    got = []
+    streamed = engine.split_stream(
+        engine.connect(),
+        sql,
+        C.ALERTS,
+        "key",
+        "sha",
+        NOW,
+        write_valid=lambda batches: got.extend(batches),
+        batch_rows=1,
+    )
+    assert len(got) == 2 and all(b.schema == C.ALERTS for b in got)
+    assert pa.concat_tables(got).equals(result.valid)
+    assert streamed.n_valid == 2 and streamed.rows_in == 5
+    assert dict(streamed.reasons) == dict(result.reasons)
+    assert streamed.rejected.num_rows == result.rejected.num_rows
+
+
+def test_connect_caps_memory(monkeypatch):
+    monkeypatch.setenv("TRANSITIQ_DUCKDB_MEMORY", "512MB")
+    conn = engine.connect()
+    limit = conn.execute("select current_setting('memory_limit')").fetchone()[0]
+    assert limit.startswith(("488", "512"))  # DuckDB reports MiB
+
+
+@windows_skip
+def test_replace_all_batches_replaces_the_whole_table(tmp_path):
+    from transitiq_pipelines.silver.warehouse import Warehouse
+
+    wh = Warehouse(tmp_path)
+    schema = pa.schema([pa.field("x", pa.int64())])
+    wh.replace_all_batches("t", schema, iter([pa.table({"x": [1, 2]}, schema=schema)] * 3))
+    assert wh.record_count("t") == 6
+    batches = [pa.table({"x": [7]}, schema=schema), pa.table({"x": [8, 9]}, schema=schema)]
+    assert wh.replace_all_batches("t", schema, iter(batches)) == 3
+    assert sorted(wh.read("t").column("x").to_pylist()) == [7, 8, 9]  # old rows gone
+    assert wh.replace_all_batches("t", schema, iter([])) == 0
+    assert wh.record_count("t") == 0
 
 
 @windows_skip
