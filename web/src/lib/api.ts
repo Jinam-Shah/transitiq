@@ -14,18 +14,21 @@ export class ApiError extends Error {
   }
 }
 
-export function apiUrl(path: string, params: Record<string, string | number | undefined> = {}) {
+type Params = Record<string, string | number | string[] | undefined>;
+
+export function apiUrl(path: string, params: Params = {}) {
   const base = process.env.TRANSITIQ_API_URL ?? "http://localhost:8000";
   const url = new URL(path, base.endsWith("/") ? base : base + "/");
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+    if (Array.isArray(v)) for (const item of v) url.searchParams.append(k, item);
+    else if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
   }
   return url;
 }
 
 export async function api<T>(
   path: string,
-  params: Record<string, string | number | undefined> = {},
+  params: Params = {},
   revalidate = 300,
 ): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };

@@ -121,5 +121,79 @@ export type Vehicle = {
   lon: number | null;
   bearing: number | null;
   current_status: string | null;
+  stop_id?: string | null;
+  route_id?: string | null;
   updated_at: string | null;
+};
+
+export type TripLeg = {
+  line: string;
+  routes: string[];
+  direction_id: number;
+  origin: string;
+  destination: string;
+  board_by: string;
+  arrive_by: string;
+  journey_minutes: { p50: number; p80: number; p90: number; p95: number };
+  scheduled_ride_minutes: number | null;
+  scheduled_headway_minutes: number | null;
+  pieced_from?: number; // >1: timed from shorter rides on the same train (D-035)
+};
+
+export type Trip = {
+  origin: string;
+  destination: string;
+  arrive_by: string;
+  confidence: number;
+  leave_by: string;
+  legs: TripLeg[];
+  transfers: number;
+  transfer_minutes: number;
+  door_to_door_minutes: { typical: number; bad_day: number };
+  schedule: { leave_by: string | null; extra_buffer_minutes: number | null };
+  conditions: { day_type: string; weather: string; recent_delays: string };
+  summary: string;
+  model_run: string;
+};
+
+export type SweetSpotPoint = {
+  arrive_by: string;
+  leave_by: string;
+  typical_minutes: number;
+  bad_day_minutes: number;
+  minutes_to_allow: number;
+};
+
+export type SweetSpot = {
+  origin: string;
+  destination: string;
+  day: string;
+  confidence: number;
+  points: SweetSpotPoint[];
+  best: SweetSpotPoint;
+};
+
+export type LineStatus = { route_id: string; status: "normal" | "notice" | "delays" | "major"; headlines: string[] };
+
+export type AccessAlert = { alert_id: string; effect: string; header: string; stops: string[] };
+
+export type NetworkRoute = {
+  route_id: string;
+  short_name: string | null;
+  long_name: string | null;
+  name: string;
+  kind: "subway" | "light_rail" | "silver_line" | "bus" | "commuter_rail" | "ferry" | "other";
+  color: string;
+  text_color: string;
+  directions: string[];
+  sort_order: number | null;
+};
+
+export type NetworkStation = { station_id: string; name: string; lat: number; lon: number; wheelchair: boolean };
+
+export type RouteNetwork = {
+  route_id: string;
+  patterns: { pattern_id: string; name: string; direction_id: number; headsign: string; stops: string[]; shape: [number, number][] }[];
+  stations: NetworkStation[];
+  platforms: Record<string, string>; // platform stop id -> station id
 };

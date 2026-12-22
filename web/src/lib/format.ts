@@ -1,14 +1,5 @@
 // Small pure helpers, shared by pages and tested in format.test.ts.
 
-export const LINES = ["Red", "Orange", "Blue", "Green", "Mattapan"] as const;
-export const LINE_COLORS: Record<string, string> = {
-  Red: "#DA291C",
-  Orange: "#ED8B00",
-  Blue: "#003DA5",
-  Green: "#00843D",
-  Mattapan: "#DA291C",
-};
-
 export function pct(x: number | null | undefined, digits = 0): string {
   return x === null || x === undefined || Number.isNaN(x) ? "–" : `${(x * 100).toFixed(digits)}%`;
 }
@@ -80,4 +71,35 @@ export function nextArriveBy(arriveBy: string, days: number[], now: Date = new D
     return `${day.toISOString().slice(0, 10)}T${arriveBy.slice(0, 5)}`;
   }
   return null;
+}
+
+/** "in 23 min", "in 1 h 5 min", "now", "12 min ago" for an ISO time. */
+export function countdown(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return "";
+  const m = Math.round((new Date(iso).getTime() - now.getTime()) / 60000);
+  if (m === 0) return "now";
+  const abs = Math.abs(m);
+  const text = abs >= 60 ? `${Math.floor(abs / 60)} h${abs % 60 ? ` ${abs % 60} min` : ""}` : `${abs} min`;
+  return m > 0 ? `in ${text}` : `${text} ago`;
+}
+
+/** "Today", "Tomorrow" or "Wed, Dec 23" for an ISO time, in Boston. */
+export function dayLabel(iso: string, now: Date = new Date()): string {
+  const fmt = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const day = fmt(new Date(iso));
+  if (day === fmt(now)) return "Today";
+  if (day === fmt(new Date(now.getTime() + 86_400_000))) return "Tomorrow";
+  return new Date(iso).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "America/New_York",
+  });
+}
+
+/** Boston local "YYYY-MM-DDTHH:MM" for an instant (what the API reads as Boston time). */
+export function bostonLocal(at: Date = new Date()): string {
+  const d = at.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const t = at.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return `${d}T${t}`;
 }

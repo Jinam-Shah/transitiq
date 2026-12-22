@@ -1,28 +1,49 @@
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { ApiProblem } from "@/components/ApiProblem";
+import { LineDots } from "@/components/LineDots";
+import { StationJump } from "@/components/StationJump";
+import type { Station } from "@/lib/network";
+import { plannerStations } from "@/lib/stations";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Stations" };
 
-type Station = { station_id: string; stop_name: string; municipality: string | null };
-
-export default async function StationsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const q = ((await searchParams).q ?? "").trim();
-  const rows = q.length >= 2 ? await api<Station[]>("v1/stations", { q, limit: 30 }).catch(() => []) : [];
+export default async function StationsPage() {
+  let stations: Station[];
+  try {
+    stations = await plannerStations();
+  } catch (e) {
+    return <ApiProblem error={e} />;
+  }
+  const byLetter = new Map<string, Station[]>();
+  for (const s of stations) {
+    const k = s.name[0].toUpperCase();
+    byLetter.set(k, [...(byLetter.get(k) ?? []), s]);
+  }
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Stations</h1>
-      <form method="get" className="flex gap-2">
-        <input className="field max-w-md" name="q" defaultValue={q} placeholder="Park Street, Harvard…" minLength={2} />
-        <button className="btn" type="submit">Search</button>
-      </form>
-      <ul className="space-y-1">
-        {rows.map((s) => (
-          <li key={s.station_id}>
-            <Link href={`/stations/${s.station_id}`}>{s.stop_name}</Link>{" "}
-            <span className="text-sm text-slate-500">{s.municipality}</span>
-          </li>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Stations</h1>
+        <p className="mt-1 text-slate-600">Live arrivals, typical waits by hour, and elevator status for every subway station.</p>
+      </div>
+      <div className="card max-w-xl">
+        <StationJump stations={stations} />
+      </div>
+      <div className="card columns-1 gap-8 sm:columns-2 lg:columns-3">
+        {[...byLetter.entries()].map(([letter, list]) => (
+          <div key={letter} className="mb-4 break-inside-avoid">
+            <p className="eyebrow mb-1">{letter}</p>
+            <ul className="space-y-1">
+              {list.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-2 text-sm">
+                  <Link href={`/stations/${s.id}`}>{s.name}</Link>
+                  <LineDots lines={s.lines} size={8} />
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }

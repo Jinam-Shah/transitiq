@@ -11,7 +11,7 @@ pytest.importorskip("fastapi")  # API deps: CI and Docker only, not the Windows 
 pytest.importorskip("pandas")
 
 from transitiq_api.cache import TTLCache  # noqa: E402
-from transitiq_api.mbta import alert_features  # noqa: E402
+from transitiq_api.mbta import alert_features, decode_polyline, line_status  # noqa: E402
 from transitiq_api.planner import (  # noqa: E402
     LOCAL,
     Conditions,
@@ -22,6 +22,7 @@ from transitiq_api.planner import (  # noqa: E402
 )
 from transitiq_api.ratelimit import RateLimiter  # noqa: E402
 from transitiq_api.security import PREFIX, hash_key, new_key  # noqa: E402
+from transitiq_api.trips import TRANSFER_MINUTES, find_path, plan_trip  # noqa: E402
 from transitiq_api.weather import weather_at  # noqa: E402
 
 
@@ -186,6 +187,162 @@ def test_planner_rejects_unknown_pairs_and_bad_confidence(model_dir):
     assert {"line": "Red", "station_id": "s3"} in p.stations("Red")
 
 
+def test_polyline_decoding_matches_googles_example():
+    assert decode_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@") == [
+        [38.5, -120.2],
+        [40.7, -120.95],
+        [43.252, -126.453],
+    ]
+
+
+def test_line_status_ranks_the_worst_active_alert():
+    at = datetime(2026, 12, 24, 12, tzinfo=LOCAL)
+    alerts = [
+        {
+            "effect": "DELAY",
+            "severity": 3,
+            "routes": ["Red"],
+            "header": "Red delays",
+            "active_period": [{"start": "2026-12-24T00:00:00-05:00"}],
+        },
+        {
+            "effect": "SHUTTLE",
+            "severity": 7,
+            "routes": ["Green-E"],
+            "header": "E shuttle",
+            "active_period": [{"start": "2026-12-24T00:00:00-05:00"}],
+        },
+        {
+            "effect": "STATION_CLOSURE",
+            "severity": 7,
+            "routes": ["Green-E", "Green-C"],
+            "header": "Symphony closed",
+            "active_period": [{"start": "2026-01-01T00:00:00-05:00"}],
+        },
+        {
+            "effect": "SUSPENSION",
+            "severity": 9,
+            "routes": ["Blue"],
+            "header": "next week",
+            "active_period": [{"start": "2026-12-30T00:00:00-05:00"}],
+        },
+    ]
+    status = {r["route_id"]: r for r in line_status(alerts, at)}
+    assert status["Red"]["status"] == "delays" and status["Red"]["headlines"] == ["Red delays"]
+    assert status["Green-E"]["status"] == "major"
+    assert status["Green-E"]["headlines"] == ["E shuttle", "Symphony closed"]
+    assert status["Green-C"]["status"] == "notice"  # a closed station is not a line outage
+    assert status["Blue"]["status"] == "normal"  # not active yet
+    assert status["Orange"] == {"route_id": "Orange", "status": "normal", "headlines": []}
+
+
+def _graph(rides):
+    from collections import defaultdict
+
+    g = {"rides": defaultdict(list), "lines_at": defaultdict(set)}
+    for line, a, b, cost, *direction in rides:
+        g["rides"][(a, line)].append((cost, b, direction[0] if direction else 0))
+        g["lines_at"][a].add(line)
+        g["lines_at"][b].add(line)
+    return g
+
+
+def test_find_path_transfers_and_prefers_direct_rides():
+    g = _graph(
+        [
+            ("Green", "lma", "park", 900),
+            ("Green", "lma", "kenmore", 300),
+            ("Red", "park", "alewife", 1200),
+            ("Red", "davis", "park", 800),
+            ("Red", "davis", "harvard", 200),
+            ("Red", "harvard", "park", 500),
+            ("Green", "heath", "copley", 700),
+            ("Green", "copley", "riverside", 1500),
+        ]
+    )
+    assert find_path(g, "lma", "alewife") == [
+        ("Green", 0, "lma", "park"),
+        ("Red", 0, "park", "alewife"),
+    ]
+    # davis->harvard->park (700 s + a transfer) loses to the direct ride (800 s)
+    assert find_path(g, "davis", "park") == [("Red", 0, "davis", "park")]
+    # a change between branches of the same line (E to D) is allowed
+    assert [leg[3] for leg in find_path(g, "heath", "riverside")] == ["copley", "riverside"]
+    with pytest.raises(PlannerError):
+        find_path(g, "park", "lma")  # no ride that way in the graph
+    with pytest.raises(PlannerError):
+        find_path(g, "lma", "nowhere")
+
+
+def _conditions(at, line):
+    dow, day_type, holiday = calendar_fallback(at.astimezone(LOCAL).date())
+    return Conditions(dow, day_type, holiday)
+
+
+def test_trip_with_a_transfer_chains_the_legs_backwards(model_dir, tmp_path):
+    import shutil
+
+    import pandas as pd
+
+    arrive = datetime(2026, 12, 23, 13, 0, tzinfo=LOCAL)
+    direct = plan_trip(Planner(model_dir), "s0", "s3", arrive, _conditions, 0.9)
+    assert direct["transfers"] == 0 and len(direct["legs"]) == 1
+    # a change of train at s1: give s0->s1 a second direction id so it is another train
+    d = tmp_path / "export"
+    shutil.copytree(model_dir, d)
+    prof = pd.read_parquet(d / "profile.parquet")
+    other = prof[(prof.origin == "s0") & (prof.destination == "s1")].assign(direction_id=1)
+    pd.concat([prof, other]).to_parquet(d / "profile.parquet", index=False)
+    p = Planner(d)
+    # plan s1->s3 first, then s0->s1 before it
+    p._graph = _graph([("Red", "s0", "s1", 100, 1), ("Red", "s1", "s3", 100, 0)])
+    r = plan_trip(p, "s0", "s3", arrive, _conditions, 0.9, walk_to_minutes=4)
+    first, second = r["legs"]
+    assert (first["destination"], second["origin"]) == ("s1", "s1")
+    assert second["arrive_by"] == arrive.isoformat(timespec="minutes")
+    gap = datetime.fromisoformat(second["board_by"]) - datetime.fromisoformat(first["arrive_by"])
+    assert gap == timedelta(minutes=TRANSFER_MINUTES)
+    leave = datetime.fromisoformat(r["leave_by"])
+    assert datetime.fromisoformat(first["board_by"]) - leave == timedelta(minutes=4)
+    assert "at least 90%" in r["summary"] and r["transfers"] == 1
+
+
+def test_pieces_on_the_same_train_are_one_ride(model_dir):
+    """Missing pair s0->s3, known s0->s1 and s1->s3 in the same direction: stay on the train."""
+    p = Planner(model_dir)
+    p._graph = _graph([("Red", "s0", "s1", 100), ("Red", "s1", "s3", 100)])
+    arrive = datetime(2026, 12, 23, 13, 0, tzinfo=LOCAL)
+    r = plan_trip(p, "s0", "s3", arrive, _conditions, 0.9)
+    (leg,) = r["legs"]
+    assert (leg["origin"], leg["destination"], leg["pieced_from"]) == ("s0", "s3", 2)
+    assert r["transfers"] == 0
+    direct = plan_trip(Planner(model_dir), "s0", "s3", arrive, _conditions, 0.9)
+    # two waits instead of one: never less time than the direct ride
+    assert leg["journey_minutes"]["p90"] >= direct["legs"][0]["journey_minutes"]["p90"]
+
+
+def test_graph_keeps_the_direction_most_riders_took(model_dir, tmp_path):
+    import shutil
+
+    import pandas as pd
+    from transitiq_api.trips import build_graph
+
+    d = tmp_path / "export"
+    shutil.copytree(model_dir, d)
+    prof = pd.read_parquet(d / "profile.parquet")
+    odd = prof[(prof.origin == "s0") & (prof.destination == "s3")].head(1).copy()
+    odd["direction_id"], odd["riders"] = 1, 1  # one mislabelled rider
+    pd.concat([prof, odd]).to_parquet(d / "profile.parquet", index=False)
+    g = build_graph(Planner(d))
+    assert {direction for _c, to, direction in g["rides"][("s0", "Red")] if to == "s3"} == {0}
+
+
+def test_max_legs_counts_trains_not_pieces():
+    from transitiq_api.trips import _rides
+
+    assert _rides([("Red", 0, "a", "b"), ("Red", 0, "b", "c"), ("Green", 1, "c", "d")]) == 2
+
+
 # ---------- the app without a database ----------
 def test_health_and_planner_work_without_database(make_client):
     c = make_client(database_url=None)
@@ -224,6 +381,64 @@ def test_live_proxy_caches_and_reshapes(make_client, upstream):
     assert body["data"][0]["headsign"] == "Ashmont" and body["stale"] is False
     upstream.fail = True
     assert c.get("/v1/live/vehicles", params={"route": "Red"}).status_code == 502
+
+
+def test_trip_and_sweet_spot_endpoints(make_client):
+    c = make_client(database_url=None)
+    params = {"origin": "s0", "destination": "s3", "arrive_by": "2026-12-23T09:00"}
+    r = c.get("/v1/planner/trip", params=params)
+    assert r.status_code == 200, r.text
+    assert r.json()["legs"][0]["line"] == "Red" and r.json()["transfers"] == 0
+    bad = c.get("/v1/planner/trip", params={**params, "origin": "s3", "destination": "s0"})
+    assert bad.status_code == 400
+    sweet = {"origin": "s0", "destination": "s3", "day": "2026-12-23"}
+    body = c.get("/v1/planner/sweet-spot", params=sweet).json()
+    assert len(body["points"]) == 17  # 6:00 to 10:00 every 15 minutes
+    allow = {pt["arrive_by"][11:16]: pt["minutes_to_allow"] for pt in body["points"]}
+    assert allow["08:30"] > allow["10:00"]  # the synthetic rush (7:30-9) costs time
+    assert body["best"]["minutes_to_allow"] == min(allow.values())
+    too_many = {**sweet, "start": "05:00", "end": "23:00", "step_minutes": 10}
+    assert c.get("/v1/planner/sweet-spot", params=too_many).status_code == 400
+
+
+def test_network_status_and_accessibility(make_client, upstream):
+    c = make_client(database_url=None)
+    routes = c.get("/v1/network/routes").json()["data"]
+    by_id = {r["route_id"]: r for r in routes}
+    assert by_id["742"]["name"] == "SL2" and by_id["742"]["kind"] == "silver_line"
+    assert by_id["39"]["name"] == "Route 39" and by_id["39"]["kind"] == "bus"
+    assert by_id["Red"]["color"] == "#DA291C"
+    buses = c.get("/v1/network/routes", params={"kind": "bus"}).json()["data"]
+    assert [r["route_id"] for r in buses] == ["39"]
+
+    net = c.get("/v1/network/routes/Red").json()["data"]
+    assert [s["station_id"] for s in net["stations"]] == ["place-pktrm", "place-dwnxg"]
+    assert net["patterns"][0]["stops"] == ["place-pktrm", "place-dwnxg"]
+    assert net["platforms"]["70075"] == "place-pktrm"
+    assert net["patterns"][0]["shape"][0] == [38.5, -120.2]
+    c.get("/v1/network/routes/Red")
+    assert upstream.calls["/route_patterns"] == 1  # cached for a day
+    bus = c.get("/v1/network/routes/39").json()["data"]  # no canonical: most typical only
+    assert upstream.calls["/route_patterns"] == 3
+    assert [p["pattern_id"] for p in bus["patterns"]] == ["Red-1-0"]
+    assert c.get("/v1/network/routes/Nope").status_code == 404
+    assert c.get("/v1/network/routes/bad%20id").status_code == 422
+
+    status = {r["route_id"]: r for r in c.get("/v1/live/status").json()["data"]}
+    assert status["Red"]["status"] == "delays" and status["Blue"]["status"] == "normal"
+    acc = c.get("/v1/live/accessibility", params={"station": "place-pktrm"}).json()["data"]
+    assert [a["effect"] for a in acc] == ["ELEVATOR_CLOSURE"]
+    none = c.get("/v1/live/accessibility", params={"station": "place-davis"}).json()["data"]
+    assert none == []
+
+
+def test_vehicles_for_several_routes_in_one_call(make_client, upstream):
+    c = make_client(database_url=None)
+    body = c.get("/v1/live/vehicles", params={"route": "Orange,Red"}).json()
+    assert {v["route_id"] for v in body["data"]} == {"Red", "Orange"}
+    c.get("/v1/live/vehicles", params={"route": "Red,Orange,Red"})  # same set, cached
+    assert upstream.calls["/vehicles"] == 1
+    assert c.get("/v1/live/vehicles", params={"route": "Red;DROP"}).status_code == 422
 
 
 def test_anonymous_rate_limit(make_client):

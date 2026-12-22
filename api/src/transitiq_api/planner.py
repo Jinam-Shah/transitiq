@@ -85,6 +85,13 @@ class Planner:
             ["line", "direction_id", "origin", "destination"], as_index=False
         )["riders"].sum()
         self._pairs = pairs
+        routes_file = self.dir / "pairs.parquet"  # branches per pair (export since D-035)
+        self.pair_routes: dict[tuple, list[str]] = {}
+        if routes_file.exists():
+            for r in pd.read_parquet(routes_file).itertuples():
+                key = (r.line, int(r.direction_id), r.origin, r.destination)
+                self.pair_routes[key] = [x for x in str(r.routes).split(",") if x]
+        self._graph = None
         self._lock = threading.Lock()  # one prediction at a time per booster set
 
     @property
@@ -189,6 +196,36 @@ class Planner:
             raw = m.predict(self.models, df, self.categories)
         return ev.apply_offsets(raw, self.offsets)
 
+    # ---------- one leg ----------
+    def solve_leg(
+        self,
+        line: str,
+        direction: int,
+        origin: str,
+        destination: str,
+        deadline: datetime,
+        conditions: Callable[[datetime, str], Conditions],
+        j: int,
+    ) -> tuple[datetime, np.ndarray, dict, Conditions]:
+        """Latest platform time t with t + q_j(t) = deadline (fixed-point iteration)."""
+
+        def at(t: datetime):
+            c = conditions(t, line)
+            row = self.feature_row(line, direction, origin, destination, t, c)
+            return self.journey_quantiles([row])[0], row, c
+
+        t = deadline
+        for _ in range(6):
+            q, row, c = at(t)
+            new_t = deadline - timedelta(seconds=float(q[j]))
+            moved = abs((new_t - t).total_seconds())
+            t = new_t
+            if moved < 15:
+                break
+        q, row, c = at(t)
+        t = deadline - timedelta(seconds=float(q[j]))  # consistent with the quantiles reported
+        return t, q, row, c
+
     # ---------- the answer ----------
     def leave_by(
         self,
@@ -207,22 +244,9 @@ class Planner:
         line, direction = self.resolve(origin, destination)
         j = self.quantiles.index(confidence)
         deadline = arrive_by - timedelta(minutes=walk_from_minutes)
-
-        def at(t: datetime):
-            c = conditions(t)
-            row = self.feature_row(line, direction, origin, destination, t, c)
-            return self.journey_quantiles([row])[0], row, c
-
-        t = deadline
-        for _ in range(6):
-            q, row, c = at(t)
-            new_t = deadline - timedelta(seconds=float(q[j]))
-            moved = abs((new_t - t).total_seconds())
-            t = new_t
-            if moved < 15:
-                break
-        q, row, c = at(t)
-        t = deadline - timedelta(seconds=float(q[j]))  # consistent with the quantiles reported
+        t, q, row, c = self.solve_leg(
+            line, direction, origin, destination, deadline, lambda at, _line: conditions(at), j
+        )
         leave = t - timedelta(minutes=walk_to_minutes)
 
         ride, headway = row["sched_ride_s"], row["sched_headway_s"]

@@ -25,7 +25,11 @@ export async function saveCommute(form: FormData) {
   });
   if (!parsed.success) redirect("/commutes?error=invalid");
   if (parsed.data.origin === parsed.data.destination) redirect("/commutes?error=same-station");
-  await addCommute(uid, parsed.data);
+  try {
+    await addCommute(uid, parsed.data);
+  } catch {
+    redirect("/commutes?error=full");
+  }
   revalidatePath("/commutes");
   redirect("/commutes");
 }

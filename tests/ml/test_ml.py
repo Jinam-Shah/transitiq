@@ -92,6 +92,24 @@ def test_unknown_categories_become_missing():
     assert pd.isna(x.loc[0, "origin"]) and str(x["origin"].dtype) == "category"
 
 
+def test_pair_routes_keeps_branches_above_five_percent():
+    from transitiq_pipelines.ml.export import pair_routes
+
+    rows = (
+        [("Green", 0, "place-kencl", "place-pktrm", r) for r in ["Green-B"] * 40]
+        + [("Green", 0, "place-kencl", "place-pktrm", r) for r in ["Green-C"] * 30]
+        + [("Green", 0, "place-kencl", "place-pktrm", r) for r in ["Green-D"] * 28]
+        + [("Green", 0, "place-kencl", "place-pktrm", "Green-E")] * 2  # 2%: a diversion
+        + [("Red", 0, "place-davis", "place-pktrm", "Red")] * 5
+    )
+    df = pd.DataFrame(
+        rows, columns=["line", "direction_id", "origin", "destination", "route_taken"]
+    )
+    out = pair_routes(df).set_index("origin")["routes"]
+    assert out["place-kencl"] == "Green-B,Green-C,Green-D"
+    assert out["place-davis"] == "Red"
+
+
 def _synthetic(n, rng):
     """Journeys whose spread grows with scheduled headway: wait ~ U(0, headway) + noisy ride."""
     stations = [f"s{i}" for i in range(6)]
