@@ -121,6 +121,13 @@ WEEKLY_ML_STEPS: tuple[Step, ...] = (
         timeout_minutes=90,
         doc="Fit p50/p80/p90/p95 models, calibrate on recent days, test on the newest 60 days.",
     ),
+    Step(
+        "ml_export",
+        ("ml", "export"),
+        upstream=("ml_train",),
+        timeout_minutes=15,
+        doc="Package the new model and schedule profile for the API (D-032).",
+    ),
 )
 
 

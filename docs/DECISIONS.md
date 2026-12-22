@@ -259,3 +259,23 @@ These are TransitIQ's definitions, not official MBTA metrics; all thresholds are
 - **Choice:** `transitiq-ingest lamp-subway|weather --catch-up` also starts from the newest day (or month) already ingested, when that is older than the window, up to 400 days back. The daily DAG passes it for both. Days already in bronze are still skipped by their checkpoints, so a normal day costs nothing extra.
 - **Verified:** live against LAMP: with bronze ending 2026-12-08, `lamp-subway --days 2 --catch-up` on 2026-12-22 started at 2026-12-08 and fetched the 13 missing days (549,646 rows); a second run fetched nothing.
 - **Cost impact:** $0.
+
+## D-032: The API: FastAPI on gold tables and an exported model, keyed but open (2026-12-22)
+
+- **Problem:** Phase 8 needs a backend for the app and a public API: the Leave-By Planner, reliability numbers, live MBTA data, with keys and rate limits, on free hosting.
+- **Data access:** the API reads only what `transitiq-gold publish` writes to Postgres (local Docker or Neon) and a model export; never the DuckDB warehouse, which lives on the laptop and allows one writer at a time. Every query is parameterised; gold is only read. The `api` schema holds hashed API keys and a request log.
+- **Planner:** `transitiq-ml export` (also the weekly DAG's last step) packages the four boosters, their metadata and calibration report, a **schedule profile** (scheduled ride time, headway, segments and branches per station pair, day type and hour, from the training rows) and **typical line conditions** per hour. The API finds the platform time t with t + q(t) = arrive_by - walk_from by fixed-point iteration (q depends on t through hour, weather and alerts), and reports the timetable's answer next to it. Inputs at prediction time: `gold.dim_date` (holidays), the Open-Meteo forecast (cached 30 min), MBTA alerts active at t (cached 60 s; works without a key at MBTA's lower anonymous limit), and typical recent conditions, because recent delays are unknown for a future trip. Missing inputs are passed as missing. Only direct trips on one subway line; transfers later.
+- **Live proxy:** MBTA V3 predictions, vehicles and alerts through an in-memory TTL cache (20 / 10 / 60 s) that collapses concurrent misses into one upstream call and serves a recent stale copy if the MBTA fails.
+- **Keys and limits:** every `/v1` endpoint works anonymously at 30 requests/minute per IP (so the docs' "try it" works); an `X-API-Key` gets its own limit (300 by default). Keys are shown once and stored as SHA-256. Limits are in memory: right for one free-tier instance, not for several.
+- **Image:** `api/Dockerfile` installs only `requirements-api.txt` plus the two small ML modules the planner imports, not Airflow, dbt or PyIceberg. A test keeps the shared pins (LightGBM, numpy, pandas, pyarrow, psycopg, tzdata) equal to the pipeline's, so a model trained by the pipeline always loads in the API.
+- **Found while building it:** the first load test crashed on a station pair whose profile had no scheduled headway at that hour (the first train of the day); each schedule value now falls back to the nearest match that has it, and the timetable comparison is omitted rather than failing. Ghost-trip counts follow the gold mart: canceled trips were announced, so they are not "judged".
+- **Measured:** p95 111 ms for the planner and under 17 ms for the reliability endpoints, server side (METRICS.md).
+- **Cost impact:** $0 (local Docker now; Render's free tier in Phase 12).
+
+## D-033: Training rows cover every station pair (fix to D-027) (2026-12-22)
+
+- **Problem:** Building the planner showed it could not answer Davis to Park Street. The dataset query picked each simulated rider's destination by `hash(destination || seed)`, which does not depend on the trip or the origin, so every origin always got the same 2-3 destinations: 603 station pairs in 42 days, and the Phase 7 full-year model never saw most real trips.
+- **Choice:** hash the trip, vehicle, origin and destination together. Same 42 days: 2,836 pairs, every pair on the Orange and Blue lines. Held-out calibration stayed on target (90.5% of trips under the 90% estimate); pinball loss is 7-25% lower than the schedule's. On only 21 training days the Blue Line's 90% estimate was too cautious and 5.5% worse than the schedule; on the full year it is 14.7% better (91.2% of trips under it).
+- **Full-year result (laptop, 2026-12-22):** 1,191,279 rows, 3,180 station pairs; on 60 held-out days 89.9% of trips fell under the 90% estimate (schedule: 83.9%) and pinball loss was 8.5-30.4% lower than the schedule's. The earlier Phase 7 numbers stay in METRICS.md, marked superseded.
+- **Cost impact:** $0.
+

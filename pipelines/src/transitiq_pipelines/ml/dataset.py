@@ -97,7 +97,9 @@ riders as (  -- each reference departure gets a random destination later on the 
      and a.vehicle_id = r.vehicle_id and a.seg_no >= r.seg_no and a.station <> r.station
     qualify row_number() over (
         partition by r.service_date, r.trip_id, r.vehicle_id, r.station, r.seg_no
-        order by hash(a.station || '{seed}'), a.seg_no
+        -- the trip and origin are part of the hash: hashing the destination alone picked the
+        -- same 2-3 destinations for every origin, every day (D-033)
+        order by hash(r.trip_id || r.vehicle_id || r.station || a.station || '{seed}'), a.seg_no
     ) = 1
 ),
 pairs as (select distinct service_date, line, direction_id, origin, destination from riders),

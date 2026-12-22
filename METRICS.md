@@ -117,7 +117,7 @@ Development run on **42 real service days** downloaded into the sandbox (2026-10
 | 2026-11-12 | p90 by line (share under it; pinball vs baseline) | Blue 90.9%, 10.6% lower; Green 90.7%, 25.8% lower; Mattapan 91.2%, 7.6% lower; Orange 91.1%, 7.0% lower; Red 87.8%, 16.5% lower | SANDBOX | same |
 | 2026-11-12 | Known-answer check of the training rows on the synthetic sample | 192 of 192 riders' wait, ride and journey match an independent calculation (32 caught a bunched train) | SANDBOX and CI | `scripts/check_sample_ml.py data_sample` |
 
-Full-year run on the laptop (all subway history in the warehouse):
+Full-year run on the laptop (all subway history in the warehouse). **Superseded:** this run used the dataset before D-033, which gave each origin only 2-3 destinations; rerun below.
 
 | Date | Metric | Value | Env | Command / source |
 |---|---|---|---|---|
@@ -129,10 +129,43 @@ Full-year run on the laptop (all subway history in the warehouse):
 | 2026-11-13 | p90 by line (share under it, schedule; pinball vs baseline) | Blue 90.2% (82.8%), 15.8% lower; Green 89.0% (77.9%), 19.6% lower; Mattapan 89.0% (89.5%), 6.6% lower; Orange 89.7% (85.2%), 11.1% lower; Red 89.1% (85.3%), 18.2% lower | LOCAL-DOCKER | same, about 35,000 riders per line |
 | 2026-11-13 | MLflow run | 125b8873deba45a4abbe88b7a0ce5a57 | LOCAL-DOCKER | `data/warehouse/ml/mlflow.db` |
 
+
+**Full-year rerun after D-033** on the laptop (current model), 60 held-out days:
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-22 | Training rows (simulated riders) | 1,191,279 over 14 months (2025-11-01 to 2026-12-21); 234 impossible rides dropped (0.020%) | LOCAL-DOCKER | `transitiq-ml dataset --rebuild` (3 min 8 s) |
+| 2026-12-22 | Split | train 2025-11-01..2026-09-06 (294 days, 879,322), valid 09-07..09-21 (41,998), cal 09-22..10-21 (89,983), **test 2026-10-22..12-21 (60 days, 179,976)** | LOCAL-DOCKER | `transitiq-ml train` (81.3 s) |
+| 2026-12-22 | Calibration on the 60 held-out days, after the conformal shift | p50 49.8%, p80 79.7%, **p90 89.9%**, p95 94.8% | LOCAL-DOCKER | same, 175,982 test riders with a schedule |
+| 2026-12-22 | Schedule-only baseline calibration | p50 59.8%, p80 79.3%, p90 83.9%, p95 85.7% | LOCAL-DOCKER | same |
+| 2026-12-22 | Pinball loss, model vs schedule baseline | p50 84.1 s vs 91.9 s (8.5% lower), p80 67.7 vs 74.7 (9.3%), p90 45.8 vs 54.6 (**16.1%**), p95 29.0 vs 41.6 (**30.4%**) | LOCAL-DOCKER | same |
+| 2026-12-22 | p90 by line (share under it, schedule; pinball vs baseline) | Blue 91.2% (84.8%), 14.7% lower; Green 89.9% (75.7%), 23.4% lower; Mattapan 89.4% (88.8%), 5.8% lower; Orange 89.7% (83.0%), 14.4% lower; Red 89.1% (86.9%), 18.1% lower | LOCAL-DOCKER | same, about 35,000 riders per line |
+| 2026-12-22 | Model export for the API | 3,180 station pairs, 151,438 schedule-profile rows | LOCAL-DOCKER | `transitiq-ml export` |
+| 2026-12-22 | MLflow run | bce83c2088354285b8e2a0b36cfde6a6 (export run 20261222T085129Z) | LOCAL-DOCKER | `data/warehouse/ml/mlflow.db` |
+
+After D-033 on **42 real days** (2026-11-10 to 2026-12-21), 10 held-out days:
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-22 | Station pairs in the training rows, before / after D-033 | 603 / 2,836 (Orange 190 per direction, every pair of its 20 stations) | SANDBOX | `transitiq-ml dataset --rebuild` (125,986 rows) |
+| 2026-12-22 | Calibration after the conformal shift | p50 51.5%, p80 80.9%, p90 90.5%, p95 94.9% | SANDBOX | `transitiq-ml train --test-days 10 --cal-days 7 --valid-days 4` (29,279 test riders with a schedule) |
+| 2026-12-22 | Pinball loss, model vs schedule baseline | p50 88.8 s vs 95.7 s (7.2% lower), p80 72.6 vs 77.6 (6.5%), p90 49.8 vs 56.5 (11.8%), p95 32.1 vs 42.7 (24.8%) | SANDBOX | same |
+| 2026-12-22 | p90 by line (share under it; pinball vs baseline) | Blue 96.7%, **5.5% higher** (worse than the schedule on 21 training days); Green 89.1%, 17.3% lower; Mattapan 89.3%, 5.3% lower; Orange 84.9%, 19.1% lower; Red 93.1%, 12.8% lower | SANDBOX | same |
+
+## API (Phase 8)
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-22 | Latency, server side, 1 request at a time (p50 / p95) | `/v1/planner/leave-by` 76.4 / 111.1 ms (300 requests, random pairs on all 5 lines, 4 day types); `/v1/stations/{id}` 7.2 / 11.1 ms; `/v1/routes/{id}` 3.0 / 4.6 ms; `/v1/bunching/leaderboard` 13.5 / 16.8 ms; `/v1/routes` 0.8 / 1.3 ms; `/v1/live/alerts` 0.3 / 0.4 ms (cached) | SANDBOX (4 vCPU, Postgres 16 on the same machine, 42-day real gold, real model) | `transitiq-api stats --hours 1` after the load script |
+| 2026-12-22 | First planner request on the laptop (cold: forecast and alerts fetched, model warm-up) | 363 ms | LOCAL-DOCKER (`api` container) | `transitiq-api stats` |
+| 2026-12-22 | Errors in that run | 0 of 1,300 requests (after fixing a crash the first run found: a missing scheduled headway, D-032) | SANDBOX | same |
+| 2026-12-22 | Live MBTA cache | 200 requests to `/v1/live/alerts` -> 1 upstream call | SANDBOX | same |
+| 2026-12-22 | Tests | 19 API tests (unit, planner on a trained model, every endpoint against Postgres 16) + `scripts/check_api_sample.py` (11 checks against the sample's real published gold) ; full suite 197 passed | SANDBOX and CI | `pytest` |
+
 ## Sections to fill as phases complete
 
 - dbt: model and test counts (Phase 4)
 - Real time: bus ghost rate after D-028 (next DAG run)
-- API: p95 latency, test counts (Phase 8, 12)
+- API: p95 latency on the deployed host (Phase 12)
 - Notifications sent, from `notification_log` (Phase 10)
 - Ask TransitIQ evaluation accuracy (Phase 11)
