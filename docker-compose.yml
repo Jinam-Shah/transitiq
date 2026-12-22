@@ -150,6 +150,22 @@ services:
     volumes:
       - warehouse:/warehouse:ro
 
+  web:
+    image: transitiq-web:local
+    build:
+      context: web
+    depends_on:
+      - api
+    ports:
+      - "${WEB_HOST_PORT:-3000}:3000"
+    env_file:
+      - path: .env  # NEXTAUTH_SECRET, GITHUB_ID/SECRET or DEMO_LOGIN_PASSWORD, TRANSITIQ_API_KEY
+        required: false
+    environment:
+      TRANSITIQ_API_URL: http://api:8000
+      TRANSITIQ_WEB_DATABASE_URL: postgresql://${POSTGRES_USER:-transitiq}:${POSTGRES_PASSWORD:-transitiq_local_only}@postgres:5432/${POSTGRES_DB:-transitiq}
+      NEXTAUTH_URL: http://localhost:${WEB_HOST_PORT:-3000}
+
 volumes:
   localstack-data:
   postgres-data:

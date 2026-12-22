@@ -279,3 +279,13 @@ These are TransitIQ's definitions, not official MBTA metrics; all thresholds are
 - **Full-year result (laptop, 2026-12-22):** 1,191,279 rows, 3,180 station pairs; on 60 held-out days 89.9% of trips fell under the 90% estimate (schedule: 83.9%) and pinball loss was 8.5-30.4% lower than the schedule's. The earlier Phase 7 numbers stay in METRICS.md, marked superseded.
 - **Cost impact:** $0.
 
+## D-034: The web app: Next.js server components, NextAuth with GitHub or a demo account (2026-12-22)
+
+- **Problem:** Phase 9 needs sign-in, saved commutes and the planner, line, station, map, accessibility and ghost-trip pages, hostable free (Vercel) and without exposing the API key or anyone's commute.
+- **Choice:** Next.js 16 (App Router), React 19, Tailwind 4. Pages are server components that call the TransitIQ API with a server-side key (`TRANSITIQ_API_KEY`), so the browser never talks to the API; the only browser-side calls are the two live reads (predictions, vehicles), through a small allow-listed proxy route. Pages render per request (the API is not reachable at build time), while data is cached per fetch (reliability 5 minutes, live 10-20 seconds).
+- **Sign-in:** NextAuth 4.24 (the stable Auth.js line for Next.js; v5 is still beta) with JWT sessions and no user table. Providers: GitHub OAuth (free) and an optional demo account switched on only by `DEMO_LOGIN_PASSWORD` (compared in constant time), for local use and the Phase 12 demo. No email/password sign-up, so no passwords to store.
+- **Saved commutes (spec J):** Postgres `app.commutes`, keyed by the provider-qualified user id, validated with zod (station ids, times, days, walk minutes, confidence), at most 20 per user, read and written only for the signed-in owner, exportable as JSON and deletable one by one or all at once. The public API never serves them. Each commute shows the planner's answer for its next matching day, computed in Boston time by calendar date so daylight-saving changes cannot skip a day.
+- **Map:** Leaflet with OpenStreetMap tiles (free, attribution shown), vehicles refreshed every 15 s, zoomed to the vehicles on first load.
+- **Found while testing:** if Postgres was down on the first request, the app cached the failed schema setup and kept failing after Postgres came back; the setup now retries. The map's only overnight train sat just off-screen at a terminus, hence the zoom-to-vehicles.
+- **Cost impact:** $0 (local Docker now; Vercel's free tier in Phase 12).
+

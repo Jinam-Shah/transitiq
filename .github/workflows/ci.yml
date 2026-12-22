@@ -146,6 +146,26 @@ jobs:
           h = c.get('/health'); assert h.status_code == 200, h.text; print(h.json());
           assert len(c.get('/openapi.json').json()['paths']) >= 14"
 
+  web:
+    name: Web - typecheck, Vitest, production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXTAUTH_SECRET: ci-build-only
+
   airflow-dags:
     name: Airflow image - DAG import check and task virtualenv
     runs-on: ubuntu-latest
