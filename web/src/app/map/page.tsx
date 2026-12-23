@@ -24,10 +24,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const initial = asked.length ? asked : sp.line && LEGACY[sp.line] ? LEGACY[sp.line] : SUBWAY;
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Live map</h1>
-        <p className="mt-1 text-slate-600">Every train and bus where it is right now. Tap a station for its next arrivals.</p>
-      </div>
+      <h1 className="text-3xl font-bold tracking-tight">Live map</h1>
       {routes.length ? (
         <MapExplorerClient routes={routes} initial={initial} />
       ) : (

@@ -57,7 +57,9 @@ function FitTo({ shapes, token }: { shapes: [number, number][][]; token: string 
     if (!shapes.length || last.current === token) return;
     last.current = token;
     const pts = shapes.flat();
-    if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 15 });
+    if (!pts.length) return;
+    map.invalidateSize(); // the container may have just got its final size
+    map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 15 });
   }, [map, shapes, token]);
   return null;
 }
@@ -136,7 +138,17 @@ function Arrivals({ station }: { station: NetworkStation }) {
   );
 }
 
-export default function MapExplorer({ routes, initial }: { routes: NetworkRoute[]; initial: string[] }) {
+export default function MapExplorer({
+  routes,
+  initial,
+  toolbar = true,
+  height = "h-[calc(100dvh-15rem)] min-h-[420px] md:h-[620px]",
+}: {
+  routes: NetworkRoute[];
+  initial: string[];
+  toolbar?: boolean;
+  height?: string;
+}) {
   const byId = useMemo(() => Object.fromEntries(routes.map((r) => [r.route_id, r])), [routes]);
   const [selected, setSelected] = useState<string[]>(initial);
   const [loaded, setLoaded] = useState<Loaded>({});
@@ -159,14 +171,16 @@ export default function MapExplorer({ routes, initial }: { routes: NetworkRoute[
     ).then(() => {
       if (live) setLoaded(Object.fromEntries(selected.filter((id) => cache.current[id]).map((id) => [id, cache.current[id]])));
     });
-    const url = new URL(window.location.href);
-    url.searchParams.set("routes", selected.join(","));
-    url.searchParams.delete("line");
-    window.history.replaceState(null, "", url);
+    if (toolbar) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("routes", selected.join(","));
+      url.searchParams.delete("line");
+      window.history.replaceState(null, "", url);
+    }
     return () => {
       live = false;
     };
-  }, [selected]);
+  }, [selected, toolbar]);
 
   // vehicles every 15 s
   const loadVehicles = useCallback(async () => {
@@ -233,7 +247,7 @@ export default function MapExplorer({ routes, initial }: { routes: NetworkRoute[
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      {toolbar && <div className="flex flex-wrap items-center gap-2">
         {Object.entries(PRESETS).map(([key, p]) => (
           <button key={key} type="button" className={`chip ${presetOn(key) ? "chip-active" : ""}`} onClick={() => setSelected(p.routes)}>
             {p.label}
@@ -281,10 +295,10 @@ export default function MapExplorer({ routes, initial }: { routes: NetworkRoute[
             </ul>
           )}
         </div>
-      </div>
+      </div>}
 
       <div className="relative overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
-        <MapContainer center={[42.355, -71.07]} zoom={12} className="tiq-map h-[calc(100dvh-15rem)] min-h-[420px] w-full md:h-[620px]" zoomControl={false}>
+        <MapContainer center={[42.355, -71.07]} zoom={12} zoomSnap={0.25} className={`tiq-map w-full ${height}`} zoomControl={false}>
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"

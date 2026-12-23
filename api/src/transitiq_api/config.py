@@ -21,6 +21,13 @@ class Settings:
     mbta_base_url: str = "https://api-v3.mbta.com"
     weather_url: str = "https://api.open-meteo.com/v1/forecast"
     cors_origins: tuple[str, ...] = ("http://localhost:3000",)
+    # door-to-door trips (D-037): the MBTA schedule and address lookup
+    gtfs_dir: Path = Path("data/gtfs")
+    gtfs_url: str | None = "https://cdn.mbta.com/MBTA_GTFS.zip"
+    gtfs_zip: Path | None = None
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+    geocoder_user_agent: str = "TransitIQ/0.9 (open-source transit planner)"
+    geocoder_interval: float = 1.05  # seconds between Nominatim requests (their policy: 1/s)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -33,4 +40,13 @@ class Settings:
             default_key_rate_per_minute=int(os.getenv("TRANSITIQ_API_KEY_RPM", "300")),
             log_requests=os.getenv("TRANSITIQ_API_LOG_REQUESTS", "1") != "0",
             cors_origins=tuple(o.strip() for o in cors.split(",") if o.strip()),
+            gtfs_dir=Path(os.getenv("TRANSITIQ_GTFS_DIR", "data/gtfs")),
+            gtfs_url=os.getenv("TRANSITIQ_GTFS_URL", "https://cdn.mbta.com/MBTA_GTFS.zip") or None,
+            gtfs_zip=Path(z) if (z := os.getenv("TRANSITIQ_GTFS_ZIP")) else None,
+            nominatim_url=os.getenv(
+                "TRANSITIQ_NOMINATIM_URL", "https://nominatim.openstreetmap.org"
+            ),
+            geocoder_user_agent=os.getenv(
+                "TRANSITIQ_GEOCODER_USER_AGENT", "TransitIQ/0.9 (open-source transit planner)"
+            ),
         )

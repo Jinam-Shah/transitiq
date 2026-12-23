@@ -24,7 +24,6 @@ export default async function StationsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Stations</h1>
-        <p className="mt-1 text-slate-600">Live arrivals, typical waits by hour, and elevator status for every subway station.</p>
       </div>
       <div className="card max-w-xl">
         <StationJump stations={stations} />

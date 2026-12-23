@@ -65,9 +65,8 @@ export function TripCard({
         </div>
         <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Leave by {clockTime(trip.leave_by)}</p>
         <p className="mt-1 text-brand-100">
-          {name(trip.origin)} <ArrowRight size={14} className="inline align-[-2px]" /> {name(trip.destination)} · on time on{" "}
-          {trip.transfers ? "at least " : ""}
-          {share}% of days like this one
+          {name(trip.origin)} <ArrowRight size={14} className="inline align-[-2px]" /> {name(trip.destination)} · on time{" "}
+          {share >= 95 ? "19 days in 20" : share >= 90 ? "9 days in 10" : share >= 80 ? "8 days in 10" : "half the time"}
         </p>
         <div className="mt-4 grid grid-cols-3 gap-2 text-center">
           <Stat label="Typical" value={`${trip.door_to_door_minutes.typical} min`} />
@@ -110,14 +109,14 @@ export function TripCard({
                   </span>
                 </div>
                 <p className="mt-1.5 text-slate-500">
-                  <Clock size={13} className="inline align-[-2px]" /> Wait + ride: usually {Math.round(leg.journey_minutes.p50)} min,{" "}
-                  {share}% of the time under {Math.round(leg.journey_minutes[`p${share}` as keyof TripLeg["journey_minutes"]] ?? leg.journey_minutes.p90)} min
-                  {leg.scheduled_headway_minutes ? ` · a train every ~${Math.round(leg.scheduled_headway_minutes)} min` : ""}
+                  <Clock size={13} className="inline align-[-2px]" /> Wait + ride {Math.round(leg.journey_minutes.p50)}–
+                  {Math.round(leg.journey_minutes[`p${share}` as keyof TripLeg["journey_minutes"]] ?? leg.journey_minutes.p90)} min
+                  {leg.scheduled_headway_minutes ? ` · every ~${Math.round(leg.scheduled_headway_minutes)} min` : ""}
                 </p>
                 {i < trip.legs.length - 1 && (
                   <p className="mt-2 font-medium text-slate-700">
-                    <Repeat size={14} className="inline align-[-2px]" /> Change at {name(leg.destination)} (arrive by{" "}
-                    {clockTime(leg.arrive_by)}, {trip.transfer_minutes} min to switch platforms)
+                    <Repeat size={14} className="inline align-[-2px]" /> Change at {name(leg.destination)} · {trip.transfer_minutes} min
+                    to switch
                   </p>
                 )}
               </div>
@@ -156,26 +155,19 @@ export function TripCard({
           <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
             {buffer > 0.5 ? (
               <>
-                The timetable says leave at <b>{clockTime(trip.schedule.leave_by)}</b>. Real trips need{" "}
+                The timetable says <b>{clockTime(trip.schedule.leave_by)}</b>: real trips need{" "}
                 <b>{Math.round(buffer)} min more</b>.
               </>
             ) : buffer < -0.5 ? (
               <>
-                The timetable says {clockTime(trip.schedule.leave_by)}: over-cautious here, you can leave{" "}
-                {Math.round(-buffer)} min later.
+                The timetable says {clockTime(trip.schedule.leave_by)}: you can leave {Math.round(-buffer)} min later.
               </>
             ) : (
               <>The timetable ({clockTime(trip.schedule.leave_by)}) is about right for this trip.</>
             )}
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">
-            From a year of real MBTA subway trips (model {trip.model_run}) · {trip.conditions.day_type} ·
-            weather {trip.conditions.weather}
-          </p>
-          {actions}
-        </div>
+        {actions && <div className="flex flex-wrap items-center justify-end gap-3">{actions}</div>}
       </div>
     </article>
   );
@@ -186,6 +178,31 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-xl bg-white/10 px-2 py-2">
       <p className="text-[11px] uppercase tracking-wide text-brand-100">{label}</p>
       <p className="text-lg font-semibold">{value}</p>
+    </div>
+  );
+}
+
+/** One line per option for the tabs: leave and arrive times, length, and the trains taken. */
+export function TripSummary({ trip, label }: { trip: Trip & { label?: string }; label?: string }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-xs font-semibold uppercase tracking-wide ${label === "Best" ? "text-emerald-700" : "text-slate-500"}`}>
+          {label ?? trip.label ?? "Option"}
+        </span>
+        <span className="text-sm font-semibold text-slate-900">{trip.door_to_door_minutes.typical} min</span>
+      </div>
+      <p className="font-semibold text-slate-900">
+        {clockTime(trip.leave_by)} → {clockTime(trip.arrive_by)}
+      </p>
+      <div className="flex flex-wrap items-center gap-1 text-slate-400">
+        {trip.legs.map((leg, i) => (
+          <span key={i} className="flex items-center gap-1">
+            {i > 0 && <span aria-hidden="true">›</span>}
+            {legChip(leg)}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

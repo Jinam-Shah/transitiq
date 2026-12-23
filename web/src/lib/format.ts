@@ -103,3 +103,26 @@ export function bostonLocal(at: Date = new Date()): string {
   const t = at.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return `${d}T${t}`;
 }
+
+/** The next `n` service days in Boston: [{ value: "2027-01-05", label: "Today" }, ...]. */
+export function nextDays(n = 7, now: Date = new Date()): { value: string; label: string }[] {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const [y, m, d] = today.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const day = new Date(Date.UTC(y, m - 1, d + i, 12));
+    const value = day.toISOString().slice(0, 10);
+    const label =
+      i === 0
+        ? "Today"
+        : i === 1
+          ? "Tomorrow"
+          : day.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+    return { value, label };
+  });
+}
+
+/** Boston time now, rounded up to the next 5 minutes, as "HH:MM". */
+export function roundedNow(now: Date = new Date()): string {
+  const t = new Date(Math.ceil(now.getTime() / 300_000) * 300_000);
+  return t.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}

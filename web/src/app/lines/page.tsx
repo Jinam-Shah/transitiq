@@ -7,7 +7,7 @@ import { SUBWAY, bestWorst, grade, hourLabel, hourly } from "@/lib/network";
 import type { LineStatus, RouteDetail } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Line report cards" };
+export const metadata = { title: "Lines" };
 
 const STATUS_TEXT = { normal: "Good service now", notice: "Service notice", delays: "Delays now", major: "Disrupted now" } as const;
 const STATUS_CLS = { normal: "text-emerald-700", notice: "text-sky-700", delays: "text-amber-700", major: "text-red-700" } as const;
@@ -21,11 +21,8 @@ export default async function LinesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Line report cards</h1>
-        <p className="mt-1 max-w-2xl text-slate-600">
-          Does the next train come when it should? Each grade is the share of weekday trains that arrived within 1.5 times
-          the scheduled gap after the one before, from MBTA trip records. Below 80%, expect bunched trains and long waits.
-        </p>
+        <h1 className="text-3xl font-bold tracking-tight">Lines</h1>
+        <p className="mt-1 text-slate-600">How often the next train comes when it should, weekdays.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {SUBWAY.map((r, i) => {

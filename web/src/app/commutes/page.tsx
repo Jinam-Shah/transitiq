@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Download, Trash2 } from "lucide-react";
 import { FromTo } from "@/components/StationSearch";
@@ -15,6 +14,7 @@ import { removeAllCommutes, removeCommute, saveCommute } from "./actions";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My trips" };
 
+const WALKS = [0, 2, 5, 8, 10, 15, 20];
 const ERRORS: Record<string, string> = {
   invalid: "Please fill in every field, pick both stations from the suggestions, and at least one day.",
   "same-station": "From and To must be different stations.",
@@ -68,10 +68,7 @@ export default async function CommutesPage({ searchParams }: {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">My trips</h1>
-          <p className="mt-1 text-slate-600">Your saved commutes, each with its next leave-by time. Soonest first.</p>
-        </div>
+        <h1 className="text-3xl font-bold tracking-tight">My trips</h1>
         <div className="flex gap-2">
           <a className="btn-secondary" href="/api/commutes/export"><Download size={16} /> Export</a>
           {commutes.length > 0 && (
@@ -82,16 +79,17 @@ export default async function CommutesPage({ searchParams }: {
         </div>
       </div>
       {sp.error && <div className="card border-amber-300 bg-amber-50 text-sm">{ERRORS[sp.error] ?? sp.error}</div>}
-      {plans.length === 0 && (
-        <div className="card text-slate-600">
-          No saved trips yet. Add your commute below, or plan a trip and tap <b>Save to My trips</b>.
-        </div>
-      )}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {sorted.map(({ c, trip, error }) => (
-          <section key={c.id} className="space-y-2">
-            {trip ? (
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="space-y-6">
+          {plans.length === 0 && (
+            <div className="card text-slate-600">
+              No saved trips yet. Add one here, or plan a trip and tap <b>Save to My trips</b>.
+            </div>
+          )}
+          {sorted.map(({ c, trip, error }) =>
+            trip ? (
               <TripCard
+                key={c.id}
                 trip={trip}
                 names={names}
                 walkTo={c.walk_to_minutes}
@@ -100,7 +98,7 @@ export default async function CommutesPage({ searchParams }: {
                 title={c.label}
                 actions={
                   <span className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500">{dayNames(c.days)}, arrive {c.arrive_by}</span>
+                    <span className="text-xs text-slate-500">{dayNames(c.days)} · arrive {c.arrive_by}</span>
                     <form action={removeCommute}>
                       <input type="hidden" name="id" value={c.id} />
                       <button className="btn-ghost text-red-700" type="submit" aria-label={`Delete ${c.label}`}><Trash2 size={16} /></button>
@@ -109,62 +107,63 @@ export default async function CommutesPage({ searchParams }: {
                 }
               />
             ) : (
-              <div className="card flex items-center justify-between text-sm text-amber-900">
+              <div key={c.id} className="card flex items-center justify-between text-sm text-amber-900">
                 <span><b>{c.label}</b>: could not plan this trip ({error}).</span>
                 <form action={removeCommute}>
                   <input type="hidden" name="id" value={c.id} />
                   <button className="btn-ghost text-red-700" type="submit">Delete</button>
                 </form>
               </div>
-            )}
-          </section>
-        ))}
-      </div>
-      <form action={saveCommute} className="card space-y-4" id="add">
-        <h2 className="text-lg font-semibold">Add a trip</h2>
-        <label className="label">
-          Name
-          <input className="field" name="label" placeholder="Work, Gym, Mom's…" maxLength={60} required />
-        </label>
-        <FromTo stations={stations} origin={sp.origin} destination={sp.destination} />
-        <div className="grid gap-3 sm:grid-cols-4">
-          <label className="label">
-            Arrive by
-            <input className="field" type="time" name="arrive_by" defaultValue={sp.arrive ?? "09:00"} required />
-          </label>
-          <label className="label">
-            Walk to station (min)
-            <input className="field" type="number" min={0} max={60} name="walk_to_minutes" defaultValue={sp.walk_to ?? 5} />
-          </label>
-          <label className="label">
-            Walk at the end (min)
-            <input className="field" type="number" min={0} max={60} name="walk_from_minutes" defaultValue={sp.walk_from ?? 0} />
-          </label>
-          <label className="label">
-            On time on
-            <select className="field" name="confidence" defaultValue={sp.confidence ?? "0.9"}>
-              <option value="0.8">80% of days</option>
-              <option value="0.9">90% of days</option>
-              <option value="0.95">95% of days</option>
-            </select>
-          </label>
+            ),
+          )}
         </div>
-        <fieldset>
-          <legend className="label mb-1">Days</legend>
-          <div className="flex flex-wrap gap-2">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
-              <label key={d} className="chip cursor-pointer has-[:checked]:border-brand-600 has-[:checked]:bg-brand-600 has-[:checked]:text-white">
-                <input type="checkbox" name="days" value={i + 1} defaultChecked={i < 5} className="sr-only" /> {d}
-              </label>
-            ))}
+        <form action={saveCommute} className="card space-y-4 lg:sticky lg:top-20" id="add">
+          <h2 className="text-lg font-semibold">Add a trip</h2>
+          <label className="label">
+            Name
+            <input className="field" name="label" placeholder="Work, Gym, Mom's…" maxLength={60} required />
+          </label>
+          <FromTo stations={stations} origin={sp.origin} destination={sp.destination} stacked />
+          <div className="grid grid-cols-2 gap-3">
+            <label className="label">
+              Arrive by
+              <input className="field" type="time" name="arrive_by" defaultValue={sp.arrive ?? "09:00"} required />
+            </label>
+            <label className="label">
+              Margin
+              <select className="field" name="confidence" defaultValue={sp.confidence ?? "0.9"}>
+                <option value="0.8">Normal</option>
+                <option value="0.9">Safe</option>
+                <option value="0.95">Extra safe</option>
+              </select>
+            </label>
+            <label className="label">
+              Walk to station
+              <select className="field" name="walk_to_minutes" defaultValue={sp.walk_to ?? "5"}>
+                {WALKS.map((m) => <option key={m} value={m}>{m} min</option>)}
+              </select>
+            </label>
+            <label className="label">
+              Walk at the end
+              <select className="field" name="walk_from_minutes" defaultValue={sp.walk_from ?? "0"}>
+                {WALKS.map((m) => <option key={m} value={m}>{m} min</option>)}
+              </select>
+            </label>
           </div>
-        </fieldset>
-        <button className="btn" type="submit">Save trip</button>
-        <p className="text-xs text-slate-500">
-          Saved trips are private to you: never shown publicly or served by the public API. Export or delete them any time.{" "}
-          <Link href="/plan">Plan a one-off trip instead.</Link>
-        </p>
-      </form>
+          <fieldset>
+            <legend className="label mb-1">Days</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => (
+                <label key={d} className="chip cursor-pointer px-2.5 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-600 has-[:checked]:text-white">
+                  <input type="checkbox" name="days" value={i + 1} defaultChecked={i < 5} className="sr-only" /> {d}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <button className="btn w-full" type="submit">Save trip</button>
+          <p className="text-xs text-slate-500">Private to you. Export or delete any time.</p>
+        </form>
+      </div>
     </div>
   );
 }

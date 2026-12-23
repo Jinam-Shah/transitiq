@@ -8,7 +8,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "TransitIQ: Boston transit, measured", template: "%s · TransitIQ" },
   description:
-    "When to leave for the T, from a year of real MBTA trips: transfers, Green Line branches, live line status, elevator outages and ghost trips.",
+    "When to leave for the T, from a year of real MBTA trips: transfers, Green Line branches, live line status and elevator outages.",
   applicationName: "TransitIQ",
   appleWebApp: { capable: true, title: "TransitIQ", statusBarStyle: "default" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },

@@ -3,12 +3,23 @@
 import { useEffect, useState } from "react";
 import { RouteChip } from "@/components/LineDots";
 import { minutesUntil } from "@/lib/format";
-import { LINE_COLOR, ROUTE_BY_ID } from "@/lib/network";
-import type { Prediction } from "@/lib/types";
+import { arrivalBoard, chipLabel, type Arrival } from "@/lib/network";
 
-/** Next arrivals at a station, grouped by direction, refreshed every 20 s (the API caches 20 s). */
-export function LivePredictions({ stop }: { stop: string }) {
-  const [rows, setRows] = useState<Prediction[] | null>(null);
+function Row({ a }: { a: Arrival }) {
+  return (
+    <li className="flex items-center justify-between gap-3 py-1.5">
+      <span className="flex min-w-0 items-center gap-2">
+        <RouteChip label={chipLabel(a)} color={a.route_color ?? "#64748b"} text={a.route_text_color ?? "#fff"} title={a.route_name ?? undefined} />
+        <span className="truncate">{a.headsign ?? a.direction_name ?? "—"}</span>
+      </span>
+      <span className="shrink-0 font-semibold tabular-nums">{a.status ?? minutesUntil(a.time ?? a.arrival_time ?? a.departure_time)}</span>
+    </li>
+  );
+}
+
+/** A departure board: each line with both directions side by side, then buses and the rest. */
+export function LivePredictions({ stop, compact = false }: { stop: string; compact?: boolean }) {
+  const [rows, setRows] = useState<Arrival[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -35,24 +46,39 @@ export function LivePredictions({ stop }: { stop: string }) {
       clearInterval(t2);
     };
   }, [stop]);
-  if (error) return <p className="text-sm text-amber-800">Live predictions unavailable.</p>;
-  if (rows === null) return <p className="text-sm text-slate-500">Loading live predictions…</p>;
-  const upcoming = rows.filter((p) => p.arrival_time || p.departure_time || p.status);
-  if (upcoming.length === 0) return <p className="text-sm text-slate-500">No upcoming trains predicted.</p>;
+  if (error) return <p className="text-sm text-amber-800">Live arrivals unavailable.</p>;
+  if (rows === null) return <p className="text-sm text-slate-500">Loading live arrivals…</p>;
+  const board = arrivalBoard(rows, compact ? 3 : 4);
+  if (!board.lines.length && !board.others.length) return <p className="text-sm text-slate-500">Nothing predicted right now.</p>;
   return (
-    <ul className="divide-y divide-slate-100 text-sm">
-      {upcoming.slice(0, 10).map((p, i) => {
-        const info = p.route_id ? ROUTE_BY_ID[p.route_id] : undefined;
-        return (
-          <li key={i} className="flex items-center justify-between gap-3 py-2">
-            <span className="flex items-center gap-2">
-              <RouteChip label={info?.short ?? p.route_id ?? "?"} color={(p.route_id && LINE_COLOR[p.route_id]) || "#64748b"} />
-              <span>{p.headsign ?? `direction ${p.direction_id}`}</span>
-            </span>
-            <span className="font-semibold tabular-nums">{p.status ?? minutesUntil(p.arrival_time ?? p.departure_time)}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="space-y-5 text-sm">
+      {board.lines.map((line) => (
+        <div key={line.line}>
+          <p className="mb-1 flex items-center gap-2 font-semibold">
+            <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: line.color }} />
+            {line.name}
+          </p>
+          <div className={`grid gap-x-6 ${line.columns.length > 1 && !compact ? "sm:grid-cols-2" : ""}`}>
+            {line.columns.map((col) => (
+              <div key={col.heading}>
+                <p className="eyebrow mt-1">{col.heading}</p>
+                <ul className="divide-y divide-slate-100">
+                  {col.rows.map((a, i) => <Row key={i} a={a} />)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      {!compact &&
+        board.others.map((group) => (
+          <div key={group.kind}>
+            <p className="mb-1 font-semibold">{group.title}</p>
+            <ul className="grid gap-x-6 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-y-0">
+              {group.rows.slice(0, 12).map((a, i) => <Row key={i} a={a} />)}
+            </ul>
+          </div>
+        ))}
+    </div>
   );
 }

@@ -149,6 +149,7 @@ services:
       TRANSITIQ_MODEL_DIR: /warehouse/ml/export
     volumes:
       - warehouse:/warehouse:ro
+      - gtfs:/gtfs  # the MBTA schedule for door-to-door trips, refreshed daily (D-037)
 
   web:
     image: transitiq-web:local
@@ -170,3 +171,4 @@ volumes:
   localstack-data:
   postgres-data:
   warehouse:  # silver Iceberg tables + gold DuckDB file (rebuildable from ./data/bronze)
+  gtfs:  # the MBTA schedule the API downloads (rebuildable: delete it and the API fetches it again)

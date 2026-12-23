@@ -46,3 +46,18 @@ async def route_network(
     if not data["patterns"]:
         raise HTTPException(404, f"no route {route_id}")
     return {"data": data, "stale": stale}
+
+
+@router.get(
+    "/stations/{station_id}/routes",
+    summary="Every route serving a station: subway, Silver Line, Commuter Rail, buses (a day)",
+)
+async def station_routes(
+    request: Request,
+    station_id: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.\-]+$"),
+) -> dict:
+    try:
+        data, stale = await state(request).mbta.station_routes(station_id)
+    except UpstreamError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return {"data": data, "stale": stale}

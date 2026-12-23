@@ -30,9 +30,7 @@ export default async function AccessibilityPage({ searchParams }: { searchParams
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Elevators and escalators</h1>
-        <p className="mt-1 text-slate-600">
-          What&rsquo;s out of service right now, from live MBTA alerts. Saved trips warn you when one is at a station you use.
-        </p>
+        <p className="mt-1 text-slate-600">Out of service right now.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Link href="?type=elevator" className="card card-hover no-underline">

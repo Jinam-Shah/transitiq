@@ -172,3 +172,93 @@ export function bestWorst(points: { hour: number; value: number | null }[]) {
   const worst = known.reduce((a, b) => (b.value < a.value ? b : a));
   return { best, worst };
 }
+
+/**
+ * Column heading for arrivals in one direction at a station: "Westbound" for Green trains,
+ * "To Alewife" for Red, and both joined where lines meet ("To Ashmont/Braintree · Westbound").
+ */
+export function directionHeading(routes: string[], direction: number): string {
+  const parts: string[] = [];
+  for (const id of routes) {
+    const r = ROUTE_BY_ID[id];
+    const part = !r ? `Direction ${direction}` : r.line === "Green" ? (direction === 0 ? "Westbound" : "Eastbound") : `To ${r.directions[direction]}`;
+    if (!parts.includes(part)) parts.push(part);
+  }
+  return parts.join(" · ") || (direction === 0 ? "Outbound" : "Inbound");
+}
+
+// ---------- arrivals at a station, grouped the way riders read a departure board ----------
+export type Arrival = {
+  route_id: string | null;
+  route_name?: string | null;
+  route_short?: string | null;
+  route_kind?: string | null;
+  route_color?: string | null;
+  route_text_color?: string | null;
+  direction_id: number | null;
+  direction_name?: string | null;
+  headsign: string | null;
+  arrival_time: string | null;
+  departure_time: string | null;
+  time?: string | null;
+  status: string | null;
+};
+
+export type ArrivalBoard = {
+  lines: { line: string; name: string; color: string; columns: { heading: string; rows: Arrival[] }[] }[];
+  others: { kind: "silver_line" | "commuter_rail" | "bus" | "ferry"; title: string; rows: Arrival[] }[];
+};
+
+const OTHER_TITLES = { silver_line: "Silver Line", commuter_rail: "Commuter Rail", bus: "Buses", ferry: "Ferries" } as const;
+
+/**
+ * Departures only (trips ending at this stop are left out). Subway lines first, each with its two directions side by side (Green: Westbound and
+ * Eastbound; other lines: "To <terminus>"); then Silver Line, Commuter Rail, buses and ferries,
+ * the next two departures of each route and direction.
+ */
+export function arrivalBoard(rows: Arrival[], perColumn = 4, perRouteDirection = 2): ArrivalBoard {
+  const timeOf = (a: Arrival) => a.time ?? a.arrival_time ?? a.departure_time ?? "";
+  // a trip ending here has an arrival but no departure: nobody boards it, so it is not shown
+  const boardable = rows.filter((a) => a.departure_time || !a.arrival_time || a.status);
+  const sorted = [...boardable].sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
+  const lines: ArrivalBoard["lines"] = [];
+  for (const line of ["Red", "Mattapan", "Orange", "Blue", "Green"]) {
+    const mine = sorted.filter((a) => a.route_id && (ROUTE_BY_ID[a.route_id]?.line === line));
+    if (!mine.length) continue;
+    const columns = [0, 1]
+      .map((dir) => {
+        const list = mine.filter((a) => a.direction_id === dir);
+        const heading =
+          line === "Green"
+            ? dir === 0
+              ? "Westbound"
+              : "Eastbound"
+            : `To ${list[0]?.direction_name ?? ROUTE_BY_ID[line]?.directions[dir] ?? (dir ? "inbound" : "outbound")}`;
+        return { heading, rows: list.slice(0, perColumn) };
+      })
+      .filter((c) => c.rows.length);
+    lines.push({ line, name: line === "Green" ? "Green Line" : (ROUTE_BY_ID[line]?.name ?? line), color: LINE_COLOR[line], columns });
+  }
+  const others: ArrivalBoard["others"] = [];
+  for (const kind of ["silver_line", "commuter_rail", "bus", "ferry"] as const) {
+    const mine = sorted.filter((a) => a.route_kind === kind);
+    if (!mine.length) continue;
+    const seen = new Map<string, number>();
+    const kept = mine.filter((a) => {
+      const k = `${a.route_id}:${a.direction_id}`;
+      const n = (seen.get(k) ?? 0) + 1;
+      seen.set(k, n);
+      return n <= perRouteDirection;
+    });
+    others.push({ kind, title: OTHER_TITLES[kind], rows: kept });
+  }
+  return { lines, others };
+}
+
+/** Short label for a route chip: "SL1", "39", "Fairmount", "E". */
+export function chipLabel(r: { route_id: string | null; route_short?: string | null; route_name?: string | null; route_kind?: string | null }): string {
+  if (r.route_id && ROUTE_BY_ID[r.route_id]) return ROUTE_BY_ID[r.route_id].short;
+  if (r.route_short) return r.route_short;
+  if (r.route_kind === "commuter_rail") return (r.route_name ?? r.route_id ?? "CR").replace(/ Line$/, "");
+  return r.route_name ?? r.route_id ?? "?";
+}

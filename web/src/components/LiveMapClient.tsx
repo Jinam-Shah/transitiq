@@ -7,3 +7,8 @@ export const MapExplorerClient = dynamic(() => import("@/components/MapExplorer"
   ssr: false,
   loading: () => <div className="h-[620px] animate-pulse rounded-2xl bg-slate-200" />,
 });
+
+export const JourneyMapClient = dynamic(() => import("@/components/JourneyMap"), {
+  ssr: false,
+  loading: () => <div className="h-[320px] animate-pulse rounded-2xl bg-slate-200 lg:h-[420px]" />,
+});

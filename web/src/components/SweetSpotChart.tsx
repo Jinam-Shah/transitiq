@@ -27,7 +27,6 @@ export function SweetSpotChart({ data, chosen }: { data: SweetSpot; chosen?: str
       <figcaption>
         <p className="font-semibold">When is it best to go?</p>
         <p className="text-sm text-slate-600">
-          Time to allow, door to door, for each arrival time ({Math.round(data.confidence * 100)}% of days on time).{" "}
           {mine && best.minutes_to_allow < mine.minutes_to_allow - 1 ? (
             <>
               Arriving by <b>{clockTime(best.arrive_by)}</b> needs only <b>{best.minutes_to_allow} min</b>,{" "}
@@ -77,7 +76,7 @@ export function SweetSpotChart({ data, chosen }: { data: SweetSpot; chosen?: str
       <p className="flex gap-4 text-xs text-slate-500">
         <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-brand-600" />your time</span>
         <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500" />quickest</span>
-        <span>minutes to allow, by arrival time</span>
+        <span>minutes to allow</span>
       </p>
     </figure>
   );
