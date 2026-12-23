@@ -82,34 +82,19 @@ export type Outage = {
   end_ts: string | null;
 };
 
-export type GhostRow = {
-  route_id: string;
-  route_name: string | null;
-  mode: string | null;
-  judged_trips: number;
-  ghost_trips: number;
-  canceled_trips: number;
-  ghost_rate: number | null;
-  first_day: string;
-  last_day: string;
-};
-
-export type GhostSummary = {
-  mode: string;
-  judged_trips: number;
-  ghost_trips: number;
-  canceled_trips: number;
-  ghost_rate: number | null;
-  first_day: string;
-  last_day: string;
-};
-
 export type Prediction = {
   route_id: string | null;
+  route_name?: string | null;
+  route_short?: string | null;
+  route_kind?: NetworkRoute["kind"] | null;
+  route_color?: string | null;
+  route_text_color?: string | null;
   direction_id: number | null;
+  direction_name?: string | null;
   headsign: string | null;
   arrival_time: string | null;
   departure_time: string | null;
+  time?: string | null;
   status: string | null;
 };
 
@@ -154,7 +139,11 @@ export type Trip = {
   conditions: { day_type: string; weather: string; recent_delays: string };
   summary: string;
   model_run: string;
+  label?: string; // "Best", "Fewer changes", "Alternative" (from /v1/planner/trips)
+  depart_at?: string;
 };
+
+export type TripOptionsResponse = { mode: "arrive" | "depart"; options: Trip[] };
 
 export type SweetSpotPoint = {
   arrive_by: string;
@@ -196,4 +185,47 @@ export type RouteNetwork = {
   patterns: { pattern_id: string; name: string; direction_id: number; headsign: string; stops: string[]; shape: [number, number][] }[];
   stations: NetworkStation[];
   platforms: Record<string, string>; // platform stop id -> station id
+};
+
+export type JourneyPlace = { name?: string; label?: string; stop_id?: string; station_id?: string; lat: number; lon: number };
+
+export type JourneyLeg =
+  | { kind: "walk"; depart: string; arrive: string; minutes: number; from: JourneyPlace | Record<string, never>; to: JourneyPlace | Record<string, never> }
+  | {
+      kind: "ride";
+      mode: "bus" | "subway" | "light_rail" | "commuter_rail" | "ferry" | "silver_line" | "other";
+      route_id: string;
+      route_short: string | null;
+      route_name: string | null;
+      color: string;
+      text_color: string;
+      headsign: string;
+      direction_id: number;
+      depart: string;
+      arrive: string;
+      minutes: number;
+      stops: number;
+      from: JourneyPlace;
+      to: JourneyPlace;
+      path: [number, number][];
+      reliability: { extra_minutes: number } | null;
+    };
+
+export type Journey = {
+  depart: string;
+  arrive: string;
+  minutes: number;
+  walk_minutes: number;
+  transfers: number;
+  modes: string[];
+  legs: JourneyLeg[];
+  reliability: { subway_legs: number; subway_legs_checked: number; extra_minutes: number; safe_depart: string; confidence: number };
+};
+
+export type JourneysResponse = {
+  from: { label: string; lat: number; lon: number; source: string; alternatives: { label: string; lat: number; lon: number }[] };
+  to: { label: string; lat: number; lon: number; source: string; alternatives: { label: string; lat: number; lon: number }[] };
+  mode: "depart" | "arrive";
+  when: string;
+  options: Journey[];
 };

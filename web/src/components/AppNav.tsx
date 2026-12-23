@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Accessibility, BarChart3, Ghost, Home, Map, MapPin, Route, Star } from "lucide-react";
+import { Accessibility, BarChart3, Bus, Home, Map, MapPin, Route, Star } from "lucide-react";
 import { Logo } from "@/components/Logo";
 
 const MAIN = [
@@ -13,9 +13,9 @@ const MAIN = [
   { href: "/lines", label: "Lines", icon: BarChart3 },
 ] as const;
 const MORE = [
+  { href: "/buses", label: "Buses", icon: Bus },
   { href: "/stations", label: "Stations", icon: MapPin },
   { href: "/accessibility", label: "Elevators", icon: Accessibility },
-  { href: "/ghost-trips", label: "Ghost trips", icon: Ghost },
 ] as const;
 
 function active(path: string, href: string) {
@@ -46,6 +46,9 @@ export function AppNav({ user }: { user: string | null }) {
             ))}
           </div>
           <div className="ml-auto flex items-center gap-2 text-sm">
+            <Link href="/buses" className="btn-ghost md:hidden" aria-label="Buses">
+              <Bus size={18} />
+            </Link>
             <Link href="/stations" className="btn-ghost md:hidden" aria-label="Stations">
               <MapPin size={18} />
             </Link>

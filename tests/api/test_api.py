@@ -22,7 +22,13 @@ from transitiq_api.planner import (  # noqa: E402
 )
 from transitiq_api.ratelimit import RateLimiter  # noqa: E402
 from transitiq_api.security import PREFIX, hash_key, new_key  # noqa: E402
-from transitiq_api.trips import TRANSFER_MINUTES, find_path, plan_trip  # noqa: E402
+from transitiq_api.trips import (  # noqa: E402
+    TRANSFER_MINUTES,
+    find_path,
+    plan_departing,
+    plan_options,
+    plan_trip,
+)
 from transitiq_api.weather import weather_at  # noqa: E402
 
 
@@ -337,6 +343,58 @@ def test_graph_keeps_the_direction_most_riders_took(model_dir, tmp_path):
     assert {direction for _c, to, direction in g["rides"][("s0", "Red")] if to == "s3"} == {0}
 
 
+def test_find_path_bans_give_alternatives():
+    g = _graph(
+        [
+            ("Green", "lma", "park", 900),
+            ("Green", "lma", "haymarket", 1000),
+            ("Red", "park", "alewife", 1200),
+            ("Orange", "haymarket", "dtx", 120),
+            ("Red", "dtx", "alewife", 1300),
+        ]
+    )
+    best = find_path(g, "lma", "alewife")
+    assert [leg[3] for leg in best] == ["park", "alewife"]
+    alt = find_path(g, "lma", "alewife", banned_changes=frozenset({"park"}))
+    assert [leg[0] for leg in alt] == ["Green", "Orange", "Red"]
+    with pytest.raises(PlannerError):
+        find_path(g, "lma", "alewife", banned_lines=frozenset({"Green"}))
+
+
+def test_leave_at_finds_the_earliest_arrival_not_before_you_go(model_dir):
+    p = Planner(model_dir)
+    go = datetime(2026, 12, 23, 13, 0, tzinfo=LOCAL)
+    r = plan_departing(p, "s0", "s3", go, _conditions, 0.9, walk_to_minutes=5)
+    leave = datetime.fromisoformat(r["leave_by"])
+    assert go <= leave <= go + timedelta(minutes=2)
+    assert r["depart_at"] == go.isoformat(timespec="minutes")
+    # and it is consistent with planning backwards from that arrival
+    back = plan_trip(p, "s0", "s3", datetime.fromisoformat(r["arrive_by"]), _conditions, 0.9, 5)
+    assert back["leave_by"] == r["leave_by"]
+
+
+def test_options_are_ranked_and_labelled(model_dir, tmp_path):
+    import shutil
+
+    import pandas as pd
+
+    d = tmp_path / "export"
+    shutil.copytree(model_dir, d)
+    prof = pd.read_parquet(d / "profile.parquet")
+    other = prof[(prof.origin == "s0") & (prof.destination == "s1")].assign(direction_id=1)
+    pd.concat([prof, other]).to_parquet(d / "profile.parquet", index=False)
+    p = Planner(d)
+    # the direct ride, or a change of train at s1
+    p._graph = _graph(
+        [("Red", "s0", "s3", 300), ("Red", "s0", "s1", 100, 1), ("Red", "s1", "s3", 100)]
+    )
+    arrive = datetime(2026, 12, 23, 13, 0, tzinfo=LOCAL)
+    opts = plan_options(p, "s0", "s3", arrive, _conditions, "arrive", 0.9)
+    assert opts[0]["label"] == "Best"
+    assert [o["leave_by"] for o in opts] == sorted((o["leave_by"] for o in opts), reverse=True)
+    assert len({tuple(leg["origin"] for leg in o["legs"]) for o in opts}) == len(opts)
+
+
 def test_max_legs_counts_trains_not_pieces():
     from transitiq_api.trips import _rides
 
@@ -379,6 +437,12 @@ def test_live_proxy_caches_and_reshapes(make_client, upstream):
     body = r.json()
     assert upstream.calls["/predictions"] == 1  # one upstream call for five requests
     assert body["data"][0]["headsign"] == "Ashmont" and body["stale"] is False
+    # soonest first, rows without a time and skipped stops dropped, routes named
+    assert [p["trip_id"] for p in body["data"]] == ["t1", "b1", "t2"]
+    first, bus = body["data"][0], body["data"][1]
+    assert first["route_name"] == "Red Line" and first["direction_name"] == "Ashmont"
+    assert bus["route_name"] == "Route 21" and bus["route_kind"] == "bus"
+    assert bus["time"] == "2026-12-24T08:05:00-05:00" and bus["direction_name"] == "Ashmont"
     upstream.fail = True
     assert c.get("/v1/live/vehicles", params={"route": "Red"}).status_code == 502
 
@@ -399,6 +463,19 @@ def test_trip_and_sweet_spot_endpoints(make_client):
     assert body["best"]["minutes_to_allow"] == min(allow.values())
     too_many = {**sweet, "start": "05:00", "end": "23:00", "step_minutes": 10}
     assert c.get("/v1/planner/sweet-spot", params=too_many).status_code == 400
+
+
+def test_trips_endpoint_arrive_or_depart(make_client):
+    c = make_client(database_url=None)
+    base = {"origin": "s0", "destination": "s3"}
+    r = c.get("/v1/planner/trips", params={**base, "arrive_by": "2026-12-23T09:00"})
+    assert r.status_code == 200, r.text
+    assert r.json()["mode"] == "arrive" and r.json()["options"][0]["label"] == "Best"
+    r = c.get("/v1/planner/trips", params={**base, "depart_at": "2026-12-23T08:00"}).json()
+    assert r["mode"] == "depart" and r["options"][0]["leave_by"] >= "2026-12-23T08:00"
+    both = {**base, "arrive_by": "2026-12-23T09:00", "depart_at": "2026-12-23T08:00"}
+    assert c.get("/v1/planner/trips", params=both).status_code == 400
+    assert c.get("/v1/planner/trips", params=base).status_code == 400
 
 
 def test_network_status_and_accessibility(make_client, upstream):
@@ -424,6 +501,8 @@ def test_network_status_and_accessibility(make_client, upstream):
     assert c.get("/v1/network/routes/Nope").status_code == 404
     assert c.get("/v1/network/routes/bad%20id").status_code == 422
 
+    served = c.get("/v1/network/stations/place-asmnl/routes").json()["data"]
+    assert {r["route_id"] for r in served} == {"Red", "742", "39"}
     status = {r["route_id"]: r for r in c.get("/v1/live/status").json()["data"]}
     assert status["Red"]["status"] == "delays" and status["Blue"]["status"] == "normal"
     acc = c.get("/v1/live/accessibility", params={"station": "place-pktrm"}).json()["data"]

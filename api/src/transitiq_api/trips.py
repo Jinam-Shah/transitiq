@@ -72,14 +72,27 @@ def _rides(legs) -> int:
     return n
 
 
-def find_path(graph: dict, origin: str, destination: str) -> list[tuple[str, int, str, str]]:
-    """Pieces [(line, direction, from, to)] of the cheapest path, or PlannerError."""
+def find_path(
+    graph: dict,
+    origin: str,
+    destination: str,
+    banned_lines: frozenset = frozenset(),
+    banned_changes: frozenset = frozenset(),
+) -> list[tuple[str, int, str, str]]:
+    """Pieces [(line, direction, from, to)] of the cheapest path, or PlannerError.
+
+    `banned_lines` and `banned_changes` (stations where you may not change trains) are how
+    alternatives are found: the best path without its line, or without its change station."""
     if origin == destination:
         raise PlannerError("origin and destination are the same station")
     lines_at = graph["lines_at"]
     if origin not in lines_at or destination not in lines_at:
         raise PlannerError("the planner covers subway stations; one of these is not one of them")
-    queue = [(0.0, 0, ("board", origin, line), ()) for line in lines_at[origin]]
+    queue = [
+        (0.0, 0, ("board", origin, line), ())
+        for line in lines_at[origin]
+        if line not in banned_lines
+    ]
     heapq.heapify(queue)
     best: dict = {}
     counter = 0
@@ -92,12 +105,16 @@ def find_path(graph: dict, origin: str, destination: str) -> list[tuple[str, int
         if kind == "alight":
             if station == destination:
                 return list(legs)
+            if station in banned_changes:
+                continue
             for other in lines_at[station]:
                 counter += 1
                 heapq.heappush(
                     queue,
                     (cost + TRANSFER_MINUTES * 60, counter, ("board", station, other), legs),
                 )
+            continue
+        if line in banned_lines:
             continue
         for ride_cost, to, direction in graph["rides"].get((station, line), ()):
             nxt = ("alight", to, line)
@@ -131,14 +148,13 @@ def plan_trip(
     confidence: float = 0.9,
     walk_to_minutes: float = 0.0,
     walk_from_minutes: float = 0.0,
+    path: list[tuple[str, int, str, str]] | None = None,
 ) -> dict:
     if confidence not in planner.quantiles:
         raise PlannerError(f"confidence must be one of {list(planner.quantiles)}")
     if arrive_by.tzinfo is None:
         arrive_by = arrive_by.replace(tzinfo=LOCAL)
-    if planner._graph is None:
-        planner._graph = build_graph(planner)
-    rides = group_rides(find_path(planner._graph, origin, destination))
+    rides = group_rides(path or find_path(_graph(planner), origin, destination))
     j = planner.quantiles.index(confidence)
 
     deadline = arrive_by - timedelta(minutes=walk_from_minutes)
@@ -243,6 +259,136 @@ def plan_trip(
         ),
         "model_run": planner.run,
     }
+
+
+def _graph(planner: Planner) -> dict:
+    if planner._graph is None:
+        planner._graph = build_graph(planner)
+    return planner._graph
+
+
+def plan_departing(
+    planner: Planner,
+    origin: str,
+    destination: str,
+    depart_at: datetime,
+    conditions: TripConditions,
+    confidence: float = 0.9,
+    walk_to_minutes: float = 0.0,
+    walk_from_minutes: float = 0.0,
+    path: list[tuple[str, int, str, str]] | None = None,
+) -> dict:
+    """ "Leave now" / "leave at": the earliest arrival whose leave-by time is not before you go.
+
+    Plans backwards from a guessed arrival and moves the guess by how far the leave-by time
+    missed; three or four plans settle within a minute."""
+    if depart_at.tzinfo is None:
+        depart_at = depart_at.replace(tzinfo=LOCAL)
+    depart_at = depart_at.replace(second=0, microsecond=0)
+    path = path or find_path(_graph(planner), origin, destination)
+    arrive = depart_at + timedelta(minutes=45)
+    best = None
+    for _ in range(6):
+        r = plan_trip(
+            planner,
+            origin,
+            destination,
+            arrive,
+            conditions,
+            confidence,
+            walk_to_minutes,
+            walk_from_minutes,
+            path=path,
+        )
+        slack = (datetime.fromisoformat(r["leave_by"]) - depart_at).total_seconds() / 60
+        if slack >= 0 and (best is None or r["arrive_by"] < best["arrive_by"]):
+            best = r
+        if 0 <= slack <= 1:
+            break
+        arrive -= timedelta(minutes=round(slack) if slack > 1 else min(round(slack), -1))
+    if best is None:  # never quite caught up: the last plan, a minute later
+        best = r
+    best["depart_at"] = depart_at.astimezone(LOCAL).isoformat(timespec="minutes")
+    return best
+
+
+def _signature(path) -> tuple:
+    return tuple((r[0][0], r[0][1], r[0][2], r[-1][3]) for r in group_rides(path))
+
+
+def plan_options(
+    planner: Planner,
+    origin: str,
+    destination: str,
+    when: datetime,
+    conditions: TripConditions,
+    mode: str = "arrive",
+    confidence: float = 0.9,
+    walk_to_minutes: float = 0.0,
+    walk_from_minutes: float = 0.0,
+    max_options: int = 3,
+) -> list[dict]:
+    """Up to `max_options` different ways to make the trip, best first (like a maps app).
+
+    Alternatives: the best path without each of its change stations, and without each of its
+    lines. "Best" is the latest leave-by time for "arrive by", the earliest arrival for
+    "leave at". Options much slower than the best one are dropped."""
+    graph = _graph(planner)
+    best = find_path(graph, origin, destination)
+    paths = {_signature(best): best}
+    rides = group_rides(best)
+    bans = [(frozenset(), frozenset({r[-1][3]})) for r in rides[:-1]]
+    bans += [(frozenset({line}), frozenset()) for line in dict.fromkeys(r[0][0] for r in rides)]
+    for lines, changes in bans:
+        try:
+            alt = find_path(graph, origin, destination, lines, changes)
+        except PlannerError:
+            continue
+        paths.setdefault(_signature(alt), alt)
+    out = []
+    for path in paths.values():
+        if mode == "depart":
+            r = plan_departing(
+                planner,
+                origin,
+                destination,
+                when,
+                conditions,
+                confidence,
+                walk_to_minutes,
+                walk_from_minutes,
+                path=path,
+            )
+        else:
+            r = plan_trip(
+                planner,
+                origin,
+                destination,
+                when,
+                conditions,
+                confidence,
+                walk_to_minutes,
+                walk_from_minutes,
+                path=path,
+            )
+        out.append(r)
+    if mode == "depart":
+        out.sort(key=lambda r: (r["arrive_by"], r["transfers"]))
+    else:
+        out.sort(key=lambda r: (r["leave_by"], -r["transfers"]), reverse=True)
+    fastest = out[0]["door_to_door_minutes"]["typical"]
+    out = [r for r in out if r["door_to_door_minutes"]["typical"] <= fastest * 1.5 + 10]
+    out = out[:max_options]
+    fewest = min(r["transfers"] for r in out)
+    for i, r in enumerate(out):
+        r["label"] = (
+            "Best"
+            if i == 0
+            else "Fewer changes"
+            if r["transfers"] == fewest and r["transfers"] < out[0]["transfers"]
+            else "Alternative"
+        )
+    return out
 
 
 def _isnan(x) -> bool:

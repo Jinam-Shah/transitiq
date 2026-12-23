@@ -4,10 +4,12 @@
     /docs, /openapi.json          interactive OpenAPI docs
     /v1/meta                      data freshness and model calibration
     /v1/routes, /v1/stations, /v1/ghost-trips/*, /v1/bunching/*, /v1/accessibility/*
-    /v1/planner/stations, /v1/planner/leave-by, /v1/planner/trip, /v1/planner/sweet-spot
+    /v1/planner/stations, /v1/planner/leave-by, /v1/planner/trip, /v1/planner/trips,
+                                  /v1/planner/sweet-spot
     /v1/live/predictions, /v1/live/vehicles, /v1/live/alerts, /v1/live/status,
     /v1/live/accessibility
-    /v1/network/routes, /v1/network/routes/{route_id}
+    /v1/network/routes, /v1/network/routes/{route_id}, /v1/network/stations/{id}/routes
+    /v1/journeys, /v1/places/resolve       door to door, any mode (D-037)
 
 Every /v1 endpoint works without a key at a low per-IP rate; an X-API-Key raises the limit.
 """
@@ -30,11 +32,18 @@ from transitiq_api.config import Settings
 from transitiq_api.db import Database
 from transitiq_api.mbta import MbtaClient
 from transitiq_api.ratelimit import RateLimiter
-from transitiq_api.routers import live, meta, network, planner, reliability
+from transitiq_api.routers import journeys, live, meta, network, planner, reliability
 from transitiq_api.security import KeyStore
+from transitiq_api.transit.data import TransitData
+from transitiq_api.transit.places import Places
 from transitiq_api.weather import WeatherClient
 
 log = logging.getLogger("transitiq_api")
+if not log.handlers:  # our own INFO lines ("timetable ready") alongside uvicorn's
+    _h = logging.StreamHandler()
+    _h.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    log.addHandler(_h)
+    log.setLevel(logging.INFO)
 
 
 @dataclass
@@ -48,6 +57,8 @@ class AppState:
     mbta: MbtaClient
     weather: WeatherClient
     planner: object | None
+    transit: TransitData
+    places: Places
     background: set = field(default_factory=set)
 
 
@@ -80,7 +91,16 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
             mbta=MbtaClient(client, cache, settings.mbta_api_key, settings.mbta_base_url),
             weather=WeatherClient(client, cache, settings.weather_url),
             planner=_load_planner(settings),
+            transit=TransitData(settings.gtfs_dir, settings.gtfs_url, settings.gtfs_zip),
+            places=Places(
+                client,
+                cache,
+                settings.geocoder_user_agent,
+                settings.nominatim_url,
+                settings.geocoder_interval,
+            ),
         )
+        app.state.tiq.transit.ensure()  # load the MBTA schedule in the background
         try:
             yield
         finally:
@@ -136,6 +156,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(planner.router)
     app.include_router(live.router)
     app.include_router(network.router)
+    app.include_router(journeys.router)
     return app
 
 

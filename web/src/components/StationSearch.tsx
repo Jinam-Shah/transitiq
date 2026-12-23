@@ -140,10 +140,15 @@ export function StationSearch({
 }
 
 /** From and To with a swap button; used by the planner, the home screen and saved trips. */
-export function FromTo({ stations, origin, destination }: { stations: Station[]; origin?: string; destination?: string }) {
+export function FromTo({ stations, origin, destination, stacked = false }: {
+  stations: Station[];
+  origin?: string;
+  destination?: string;
+  stacked?: boolean;
+}) {
   const [pair, setPair] = useState({ o: origin, d: destination, k: 0 });
   return (
-    <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
+    <div className={`grid items-end gap-3 ${stacked ? "" : "sm:grid-cols-[1fr_auto_1fr]"}`}>
       <StationSearch key={`o${pair.k}`} stations={stations} name="origin" label="From" defaultValue={pair.o}
         onSelect={(s) => setPair((p) => ({ ...p, o: s?.id }))} />
       <button
@@ -153,7 +158,7 @@ export function FromTo({ stations, origin, destination }: { stations: Station[];
         title="Swap"
         onClick={() => setPair((p) => ({ o: p.d, d: p.o, k: p.k + 1 }))}
       >
-        <ArrowUpDown size={18} className="sm:rotate-90" />
+        <ArrowUpDown size={18} className={stacked ? "" : "sm:rotate-90"} />
       </button>
       <StationSearch key={`d${pair.k}`} stations={stations} name="destination" label="To" defaultValue={pair.d}
         onSelect={(s) => setPair((p) => ({ ...p, d: s?.id }))} />

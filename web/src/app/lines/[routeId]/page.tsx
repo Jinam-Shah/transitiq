@@ -50,7 +50,7 @@ export default async function LinePage({ params, searchParams }: {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="eyebrow"><Link href="/lines">Line report cards</Link></p>
+          <p className="eyebrow"><Link href="/lines">Lines</Link></p>
           <h1 className="mt-1 flex items-center gap-3 text-3xl font-bold tracking-tight">
             <RouteChip label={info?.short ?? routeId} color={r.color ?? info?.color ?? "#64748b"} />
             {r.route_name}
@@ -93,38 +93,25 @@ export default async function LinePage({ params, searchParams }: {
         )}
         <div className="card space-y-2 text-[15px] leading-relaxed text-slate-700">
           <p>
-            On {dayWord}, <b>{pct(r.overall.headway_adherence)}</b> of {r.route_name} trains arrived within 1.5× the scheduled
-            gap after the train before. The rest left riders waiting longer than promised, often followed by two trains at once.
+            On {dayWord}, <b>{pct(r.overall.headway_adherence)}</b> of trains came on time (within 1.5× the scheduled gap).
           </p>
           {bw && (
             <p>
-              Most regular around <b>{hourLabel(bw.best.hour)}</b> ({pct(bw.best.value)}); least regular around{" "}
-              <b>{hourLabel(bw.worst.hour)}</b> ({pct(bw.worst.value)}). If you can, travel in the better hour, or plan with the{" "}
-              <Link href="/plan">Leave-By Planner</Link>, which accounts for this.
+              Best around <b>{hourLabel(bw.best.hour)}</b> ({pct(bw.best.value)}), worst around{" "}
+              <b>{hourLabel(bw.worst.hour)}</b> ({pct(bw.worst.value)}).
             </p>
           )}
-          <p className="text-sm text-slate-500">
-            Trains between stations were on schedule {pct(r.overall.on_time_rate)} of the time (within a minute); we also counted{" "}
-            {r.overall.bunching_events?.toLocaleString() ?? "–"} bunching events in the period.
-          </p>
+
         </div>
       </div>
 
       <section className="card space-y-2">
-        <h2 className="font-semibold">How regular is it, hour by hour?</h2>
-        <p className="text-sm text-slate-600">
-          Each bar is one hour: the share of trains that came within 1.5× the scheduled gap. Taller and greener is better; the line
-          marks 80%.
-        </p>
+        <h2 className="font-semibold">Trains on time, by hour</h2>
         <HourlyChart points={regular} label="Share of trains on their scheduled gap, by hour" low={0.6} high={1} marker={0.8} />
       </section>
 
       <section className="card space-y-2">
-        <h2 className="font-semibold">When do trains bunch?</h2>
-        <p className="text-sm text-slate-600">
-          Share of trains arriving right behind the one before (within a quarter of the scheduled gap): a long wait, then two at
-          once. Shorter and greener is better.
-        </p>
+        <h2 className="font-semibold">Trains bunched together, by hour</h2>
         <HourlyChart points={bunching} label="Share of trains bunched, by hour" low={0} high={0.2} good="low" format={(v) => `${Math.round(v * 100)}%`} />
       </section>
 
@@ -151,10 +138,6 @@ export default async function LinePage({ params, searchParams }: {
           </p>
         </section>
       )}
-      <p className="text-xs text-slate-500">
-        From MBTA LAMP subway history. Bunching: within 25% of the scheduled headway of the train before. Ghost
-        trips are measured for buses, where they happen; see <Link href="/ghost-trips">Ghost trips</Link>.
-      </p>
     </div>
   );
 }

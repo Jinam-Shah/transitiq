@@ -73,39 +73,66 @@ class MbtaClient:
         return r.json()
 
     async def predictions(self, stop: str, route: str | None) -> tuple[list[dict], bool]:
+        """Next arrivals at a stop or station, soonest first, with each route's name and colour.
+
+        Busy stations have 70-100 predictions (Ashmont: buses on six routes); the V3 sort puts
+        predictions without times first, so we take them all, drop those without a time and
+        sort here, rather than let a dozen timeless bus rows crowd the trains out."""
         params = {
             "filter[stop]": stop,
-            "include": "trip",
-            "sort": "arrival_time",
-            "page[limit]": "12",
+            "include": "trip,route",
+            "fields[route]": ROUTE_FIELDS,
+            "fields[trip]": "headsign",
+            "page[limit]": "150",
         }
         if route:
             params["filter[route]"] = route
 
         async def load():
             body = await self._get("/predictions", params)
-            trips = {
-                t["id"]: t["attributes"].get("headsign")
-                for t in body.get("included", [])
-                if t.get("type") == "trip"
-            }
+            trips, routes = {}, {}
+            for i in body.get("included", []):
+                if i.get("type") == "trip":
+                    trips[i["id"]] = (i.get("attributes") or {}).get("headsign")
+                elif i.get("type") == "route":
+                    routes[i["id"]] = route_row(i)
             out = []
             for p in body.get("data", []):
                 a, rel = p["attributes"], p.get("relationships", {})
+                when = a.get("arrival_time") or a.get("departure_time")
+                if a.get("schedule_relationship") in ("SKIPPED", "CANCELLED"):
+                    continue
+                if not when and not a.get("status"):
+                    continue
                 trip_id = (rel.get("trip", {}).get("data") or {}).get("id")
+                route_id = (rel.get("route", {}).get("data") or {}).get("id")
+                info = routes.get(route_id) or {}
+                direction = a.get("direction_id")
+                dirs = info.get("directions") or []
                 out.append(
                     {
-                        "route_id": (rel.get("route", {}).get("data") or {}).get("id"),
-                        "direction_id": a.get("direction_id"),
+                        "route_id": route_id,
+                        "route_name": info.get("name"),
+                        "route_short": info.get("short_name"),
+                        "route_kind": info.get("kind"),
+                        "route_color": info.get("color"),
+                        "route_text_color": info.get("text_color"),
+                        "direction_id": direction,
+                        "direction_name": dirs[direction]
+                        if direction is not None and direction < len(dirs)
+                        else None,
                         "headsign": trips.get(trip_id),
                         "arrival_time": a.get("arrival_time"),
                         "departure_time": a.get("departure_time"),
+                        "time": when,
                         "status": a.get("status"),
                         "schedule_relationship": a.get("schedule_relationship"),
                         "trip_id": trip_id,
                         "vehicle_id": (rel.get("vehicle", {}).get("data") or {}).get("id"),
+                        "stop_id": (rel.get("stop", {}).get("data") or {}).get("id"),
                     }
                 )
+            out.sort(key=lambda x: (x["time"] is None, x["time"] or ""))
             return out
 
         return await self.cache.get_or_set(("pred", stop, route), TTL["predictions"], load)
@@ -182,32 +209,25 @@ class MbtaClient:
             body = await self._get(
                 "/routes",
                 {
-                    "fields[route]": "short_name,long_name,color,text_color,type,sort_order,"
-                    "direction_destinations,description",
+                    "fields[route]": ROUTE_FIELDS,
                 },
             )
-            out = []
-            for r in body.get("data", []):
-                a = r["attributes"]
-                out.append(
-                    {
-                        "route_id": r["id"],
-                        "short_name": a.get("short_name") or None,
-                        "long_name": a.get("long_name") or None,
-                        "name": route_label(r["id"], a),
-                        "kind": "silver_line"
-                        if (a.get("long_name") or "").startswith("Silver Line")
-                        or (a.get("short_name") or "").startswith("SL")
-                        else ROUTE_TYPES.get(a.get("type"), "other"),
-                        "color": "#" + (a.get("color") or "888888"),
-                        "text_color": "#" + (a.get("text_color") or "FFFFFF"),
-                        "directions": a.get("direction_destinations") or [],
-                        "sort_order": a.get("sort_order"),
-                    }
-                )
+            out = [route_row(r) for r in body.get("data", [])]
             return sorted(out, key=lambda r: (r["sort_order"] or 0, r["route_id"]))
 
         return await self.cache.get_or_set(("routes",), TTL["routes"], load)
+
+    async def station_routes(self, station: str) -> tuple[list[dict], bool]:
+        """Every route serving a station: subway, Silver Line, Commuter Rail, buses (a day)."""
+
+        async def load():
+            body = await self._get(
+                "/routes", {"filter[stop]": station, "fields[route]": ROUTE_FIELDS}
+            )
+            rows = [route_row(r) for r in body.get("data", [])]
+            return sorted(rows, key=lambda r: (r["sort_order"] or 0, r["route_id"]))
+
+        return await self.cache.get_or_set(("station_routes", station), TTL["routes"], load)
 
     async def network(self, route: str) -> tuple[dict, bool]:
         """Track shapes and ordered stations of a route's main patterns (cached a day).
@@ -234,6 +254,28 @@ class MbtaClient:
             return parse_network(route, body)
 
         return await self.cache.get_or_set(("network", route), TTL["network"], load)
+
+
+ROUTE_FIELDS = "short_name,long_name,color,text_color,type,sort_order,direction_destinations"
+
+
+def route_row(r: dict) -> dict:
+    """A V3 route resource, reduced to what the app shows."""
+    a = r.get("attributes") or {}
+    silver = (a.get("long_name") or "").startswith("Silver Line") or (
+        a.get("short_name") or ""
+    ).startswith("SL")
+    return {
+        "route_id": r["id"],
+        "short_name": a.get("short_name") or None,
+        "long_name": a.get("long_name") or None,
+        "name": route_label(r["id"], a),
+        "kind": "silver_line" if silver else ROUTE_TYPES.get(a.get("type"), "other"),
+        "color": "#" + (a.get("color") or "888888"),
+        "text_color": "#" + (a.get("text_color") or "FFFFFF"),
+        "directions": a.get("direction_destinations") or [],
+        "sort_order": a.get("sort_order"),
+    }
 
 
 def route_label(route_id: str, a: dict) -> str:

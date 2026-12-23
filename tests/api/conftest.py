@@ -154,6 +154,76 @@ ROUTE_PATTERNS = {
 }
 
 
+def tiny_gtfs(path: Path) -> Path:
+    """A two-route feed: bus 1 (A -> B -> C) and the Red Line (C1 -> D), every 10 minutes.
+
+    A is at the origin used in the tests; stop C (the bus) and platform C1 (the train) are
+    150 m apart, so a change needs a short walk; D is at the destination. Stops are about a
+    kilometre apart, too far to walk the whole way."""
+    import zipfile
+
+    def csv(*rows):
+        return "\n".join(rows) + "\n"
+
+    files = {
+        "agency.txt": csv(
+            "agency_id,agency_name,agency_url,agency_timezone",
+            "1,MBTA,https://mbta.com,America/New_York",
+        ),
+        "stops.txt": csv(
+            "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,wheelchair_boarding",
+            "A,Stop A,42.3000,-71.1000,0,,1",
+            "B,Stop B,42.3100,-71.1000,0,,1",
+            "C,Stop C,42.3200,-71.1000,0,,1",
+            "place-c,Central C,42.3205,-71.0990,1,,1",
+            "C1,Central C,42.3210,-71.0985,0,place-c,1",
+            "place-d,Downtown D,42.3500,-71.0700,1,,1",
+            "D1,Downtown D,42.3500,-71.0700,0,place-d,1",
+        ),
+        "routes.txt": csv(
+            "route_id,route_short_name,route_long_name,route_type,route_color,route_text_color",
+            "1,1,Bus one,3,FFC72C,000000",
+            "Red,,Red Line,1,DA291C,FFFFFF",
+        ),
+        "calendar.txt": csv(
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+            "start_date,end_date",
+            "all,1,1,1,1,1,1,1,20260101,20271231",
+        ),
+        "calendar_dates.txt": csv("service_id,date,exception_type"),
+    }
+    trips = ["route_id,service_id,trip_id,trip_headsign,direction_id"]
+    times = ["trip_id,arrival_time,departure_time,stop_id,stop_sequence"]
+
+    def hhmm(m):
+        return f"{m // 60:02d}:{m % 60:02d}:00"
+
+    for k in range(6 * 6, 22 * 6):  # 6:00 to 22:00
+        m = k * 10
+        trips.append(f"1,all,bus{k},Stop C,0")
+        times += [
+            f"bus{k},{hhmm(m)},{hhmm(m)},A,1",
+            f"bus{k},{hhmm(m + 4)},{hhmm(m + 4)},B,2",
+            f"bus{k},{hhmm(m + 8)},{hhmm(m + 8)},C,3",
+        ]
+        trips.append(f"Red,all,red{k},Downtown D,1")
+        times += [
+            f"red{k},{hhmm(m + 5)},{hhmm(m + 5)},C1,1",
+            f"red{k},{hhmm(m + 15)},{hhmm(m + 15)},D1,2",
+        ]
+    files["trips.txt"] = "\n".join(trips) + "\n"
+    files["stop_times.txt"] = "\n".join(times) + "\n"
+    with zipfile.ZipFile(path, "w") as z:
+        for name, body in files.items():
+            z.writestr(name, body)
+    return path
+
+
+@pytest.fixture(scope="session")
+def gtfs_zip(tmp_path_factory) -> Path:
+    return tiny_gtfs(tmp_path_factory.mktemp("gtfs") / "tiny.zip")
+
+
 class Upstream:
     """Fake MBTA V3 + Open-Meteo. `calls` counts requests per path."""
 
@@ -170,27 +240,46 @@ class Upstream:
         if self.fail:
             return httpx.Response(503)
         if path == "/predictions":
+
+            def pred(route, trip, arrival, departure, direction=0, rel=None):
+                return {
+                    "attributes": {
+                        "arrival_time": arrival,
+                        "departure_time": departure,
+                        "direction_id": direction,
+                        "status": None,
+                        "schedule_relationship": rel,
+                    },
+                    "relationships": {
+                        "route": {"data": {"id": route}},
+                        "trip": {"data": {"id": trip}},
+                        "vehicle": {"data": {"id": "v-" + trip}},
+                    },
+                }
+
+            red = {"color": "DA291C", "type": 1, "direction_destinations": ["Ashmont", "Alewife"]}
+            bus = {"color": "FFC72C", "type": 3, "short_name": "21"}
+            bus["direction_destinations"] = ["Forest Hills", "Ashmont"]
             return httpx.Response(
                 200,
                 json={
+                    # the MBTA's sort puts rows without times first (D-037)
                     "data": [
-                        {
-                            "attributes": {
-                                "arrival_time": "2026-12-24T08:01:00-05:00",
-                                "departure_time": "2026-12-24T08:02:00-05:00",
-                                "direction_id": 0,
-                                "status": None,
-                                "schedule_relationship": None,
-                            },
-                            "relationships": {
-                                "route": {"data": {"id": "Red"}},
-                                "trip": {"data": {"id": "t1"}},
-                                "vehicle": {"data": {"id": "v1"}},
-                            },
-                        }
+                        pred("21", "b0", None, None),
+                        pred("Red", "t2", "2026-12-24T08:09:00-05:00", None),
+                        pred("21", "b1", None, "2026-12-24T08:05:00-05:00", 1),
+                        pred("Red", "t1", "2026-12-24T08:01:00-05:00", "2026-12-24T08:02:00-05:00"),
+                        pred("Red", "t3", "2026-12-24T08:03:00-05:00", None, rel="SKIPPED"),
                     ],
                     "included": [
-                        {"type": "trip", "id": "t1", "attributes": {"headsign": "Ashmont"}}
+                        {"type": "trip", "id": "t1", "attributes": {"headsign": "Ashmont"}},
+                        {"type": "trip", "id": "b1", "attributes": {"headsign": "Ashmont"}},
+                        {
+                            "type": "route",
+                            "id": "Red",
+                            "attributes": {**red, "long_name": "Red Line"},
+                        },
+                        {"type": "route", "id": "21", "attributes": bus},
                     ],
                 },
             )
@@ -297,6 +386,28 @@ class Upstream:
                     ]
                 },
             )
+        if path == "/search":  # Nominatim
+            q = request.url.params.get("q", "").lower()
+            if "nowhere" in q:
+                return httpx.Response(200, json=[])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "display_name": "Home Street, Boston, United States",
+                        "lat": "42.3001",
+                        "lon": "-71.1001",
+                    },
+                    {
+                        "display_name": "Home Street, Quincy, United States",
+                        "lat": "42.25",
+                        "lon": "-71.0",
+                    },
+                ],
+            )
+        if path.startswith("/maps"):  # a Google short link
+            loc = "https://www.google.com/maps/place/Downtown+D/@42.3500,-71.0700,17z"
+            return httpx.Response(302, headers={"location": loc})
         if path == "/v1/forecast":
             hours = pd.date_range("2026-12-23", periods=96, freq="h")
             return httpx.Response(
@@ -321,7 +432,7 @@ def upstream() -> Upstream:
 
 
 @pytest.fixture
-def make_client(model_dir, upstream):
+def make_client(model_dir, upstream, gtfs_zip, tmp_path):
     """Build a TestClient; pass database_url=None for an app without Postgres."""
     pytest.importorskip("fastapi")
     import httpx
@@ -332,14 +443,17 @@ def make_client(model_dir, upstream):
     clients = []
 
     def make(database_url=None, anon_rpm=1000, **over):
-        settings = Settings(
-            database_url=database_url,
-            model_dir=model_dir,
-            anon_rate_per_minute=anon_rpm,
-            mbta_base_url="https://mbta.test",
-            weather_url="https://weather.test/v1/forecast",
+        options = {
+            "model_dir": model_dir,
+            "mbta_base_url": "https://mbta.test",
+            "weather_url": "https://weather.test/v1/forecast",
+            "gtfs_zip": gtfs_zip,
+            "gtfs_dir": tmp_path / "gtfs",
+            "nominatim_url": "https://nominatim.test",
+            "geocoder_interval": 0.0,
             **over,
-        )
+        }
+        settings = Settings(database_url=database_url, anon_rate_per_minute=anon_rpm, **options)
         http = httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler))
         client = TestClient(create_app(settings, http=http))
         client.__enter__()

@@ -14,6 +14,10 @@ export function Countdown({ to, prefix = "Leave", className = "" }: { to: string
   if (!now) return null;
   const mins = (new Date(to).getTime() - now.getTime()) / 60000;
   if (mins > 12 * 60 || mins < -60) return null;
+  if (mins > -3 && mins < 1) {
+    // leave times are whole minutes: within a couple of minutes either way, it is time to go
+    return <span className={`inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 ${className}`}>{prefix} now</span>;
+  }
   const late = mins < 0;
   const soon = !late && mins <= 10;
   return (

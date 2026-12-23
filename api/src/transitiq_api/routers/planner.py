@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from transitiq_api.deps import client, planner, state
 from transitiq_api.mbta import LINE_ROUTES, SUBWAY_ROUTES, UpstreamError, alert_features
 from transitiq_api.planner import LOCAL, Conditions, PlannerError, calendar_fallback
-from transitiq_api.trips import plan_trip, sweet_spot
+from transitiq_api.trips import plan_options, plan_trip, sweet_spot
 from transitiq_api.weather import weather_at
 
 log = logging.getLogger(__name__)
@@ -190,6 +190,56 @@ async def trip(
         )
     except PlannerError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.get(
+    "/trips",
+    summary="Up to 3 ways to make a trip, best first: arrive by a time, or leave at a time",
+    description=(
+        "Like /trip, plus alternatives (the best path without its change station, or without "
+        "one of its lines), each planned the same way (D-036). Give `arrive_by` for the "
+        'latest time to leave, or `depart_at` ("leave now") for the earliest arrival.'
+    ),
+)
+async def trips(
+    request: Request,
+    origin: str = Query(examples=["place-lngmd"]),
+    destination: str = Query(examples=["place-alfcl"]),
+    arrive_by: datetime | None = Query(None, examples=["2026-12-23T09:00"]),
+    depart_at: datetime | None = Query(None, examples=["2026-12-23T08:00"]),
+    confidence: float = Query(0.9, description="0.5, 0.8, 0.9 or 0.95"),
+    walk_to_minutes: float = Query(0, ge=0, le=60),
+    walk_from_minutes: float = Query(0, ge=0, le=60),
+    options: int = Query(3, ge=1, le=3),
+    p=Depends(planner),
+) -> dict:
+    if (arrive_by is None) == (depart_at is None):
+        raise HTTPException(400, "give exactly one of arrive_by or depart_at")
+    mode = "arrive" if arrive_by is not None else "depart"
+    when = arrive_by or depart_at
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=LOCAL)
+    day = when.astimezone(LOCAL).date()
+    conditions = await _trip_conditions(
+        request, [day - timedelta(days=1), day, day + timedelta(days=1)]
+    )
+    try:
+        found = await run_in_threadpool(
+            plan_options,
+            p,
+            origin,
+            destination,
+            when,
+            conditions,
+            mode,
+            confidence,
+            walk_to_minutes,
+            walk_from_minutes,
+            options,
+        )
+    except PlannerError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"mode": mode, "options": found}
 
 
 @router.get(
