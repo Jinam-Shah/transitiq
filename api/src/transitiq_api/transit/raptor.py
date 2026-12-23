@@ -3,17 +3,16 @@
 Round k finds the best arrival at every stop using k vehicles; between rounds, riders may
 walk to stops nearby. Each round that reaches the destination earlier than the round before
 gives one option, so the answer is the set of trips that are fastest for their number of
-vehicles: a direct bus, a train and a bus, ... A walk-only option is added when it is short.
-
-Walking: straight-line distance x 1.25 at 1.3 m/s (about 4.7 km/h along streets). Riders may
-walk up to WALK_TO_STOP metres to the first stop and from the last one, and up to
-TRANSFER_RADIUS metres between stops when changing; changing at the same stop takes at least
-a minute.
+vehicles: a direct bus, a train and a bus, ...
+Walking: straight-line distance x 1.25 at 1.3 m/s (about 4.7 km/h along streets). Riders start
+and end at the MBTA stops they chose (D-038) and may walk up to TRANSFER_RADIUS metres between
+stops when changing; changing at the same stop takes at least a minute.
 """
 
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,12 +20,10 @@ import numpy as np
 from transitiq_api.transit.gtfs import Day, Timetable
 
 WALK_SPEED = 1.3 / 1.25  # straight-line metres per second
-WALK_TO_STOP = 1200
-MAX_ACCESS_STOPS = 60
 TRANSFER_RADIUS = 400
 MIN_CHANGE = 60
-MAX_ROUNDS = 4
-WALK_ONLY_MAX = 2500
+MAX_ROUNDS = 5  # vehicles: long suburban bus trips need five (D-038)
+WALK_ONLY_MAX = 1500  # metres: show "just walk" between places this close
 INF = 10**9
 
 
@@ -67,13 +64,6 @@ class Network:
                 for j, dist in zip(near[ok].tolist(), d[ok].tolist(), strict=True)
             ]
 
-    def near(self, lat: float, lon: float, radius: float = WALK_TO_STOP) -> dict[int, int]:
-        """Stops within walking distance -> walking seconds (the nearest MAX_ACCESS_STOPS)."""
-        d = metres(lat, lon, self.lat, self.lon)
-        idx = np.nonzero(d <= radius)[0]
-        idx = idx[np.argsort(d[idx])][:MAX_ACCESS_STOPS]
-        return {int(self.ids[i]): int(d[i] / WALK_SPEED) for i in idx}
-
 
 @dataclass
 class Leg:
@@ -88,23 +78,31 @@ class Leg:
     alight_pos: int | None = None
 
 
+def _first_trip(p, pos: int, ready: int) -> int:
+    """The trip leaving `pos` soonest at or after `ready`, or -1."""
+    col = p.column(pos)
+    if col is not None:  # sorted: binary search
+        c = bisect_left(col, ready)
+        return c if c < len(col) else -1
+    values = p.dep[:, pos]
+    cand = np.nonzero(values >= ready)[0]
+    return int(cand[np.argmin(values[cand])]) if len(cand) else -1
+
+
 def search(
     net: Network,
     day: Day,
-    origin: tuple[float, float],
-    destination: tuple[float, float],
+    access: dict[int, int],
+    egress: dict[int, int],
     depart: int,
     banned_routes: frozenset[int] = frozenset(),
     max_rounds: int = MAX_ROUNDS,
 ) -> list[list[Leg]]:
-    """Pareto-best journeys (fewer vehicles or earlier arrival) leaving `origin` at `depart`."""
-    access = net.near(*origin)
-    egress = net.near(*destination)
+    """Pareto-best journeys (fewer vehicles or earlier arrival) leaving at `depart`.
+
+    `access`: stops the rider can start at -> seconds to reach each; `egress`: stops they can
+    finish at -> seconds from each to the end."""
     out: list[list[Leg]] = []
-    direct = float(metres(origin[0], origin[1], destination[0], destination[1]))
-    if direct <= WALK_ONLY_MAX:
-        w = int(direct / WALK_SPEED)
-        out.append([Leg("walk", depart, depart + w)])
     if not access or not egress:
         return out
     labels: list[dict[int, int]] = [{s: depart + w for s, w in access.items()}]
@@ -126,27 +124,29 @@ def search(
             p = patterns[pi]
             if p.route in banned_routes:
                 continue
-            stops = p.stops
+            stops, pick, drop = p.lists()  # plain lists: much faster than indexing numpy
             trip = -1
             board = -1
+            arr_row: list[int] = []
+            dep_row: list[int] = []
             for pos in range(pos0, len(stops)):
-                s = int(stops[pos])
-                if trip >= 0 and not p.drop[pos]:
-                    t = int(p.arr[trip, pos])
+                s = stops[pos]
+                if trip >= 0 and not drop[pos]:
+                    t = arr_row[pos]
                     if t < best.get(s, INF) and t < best_target:
                         cur[s] = t
                         best[s] = t
                         par[s] = ("ride", pi, trip, board, pos)
                 ready = prev.get(s)
-                if ready is not None and not p.pick[pos]:
-                    slack = MIN_CHANGE if k > 1 and parents[k - 1].get(s, ("",))[0] == "ride" else 0
-                    if trip < 0 or ready + slack <= int(p.dep[trip, pos]):
-                        col = p.dep[:, pos]
-                        cand = np.nonzero(col >= ready + slack)[0]
-                        if len(cand):
-                            c = int(cand[np.argmin(col[cand])])
-                            if trip < 0 or col[c] < p.dep[trip, pos]:
-                                trip, board = c, pos
+                if ready is not None and not pick[pos]:
+                    if k > 1 and parents[k - 1].get(s, ("",))[0] == "ride":
+                        ready += MIN_CHANGE
+                    if trip < 0 or ready <= dep_row[pos]:
+                        c = _first_trip(p, pos, ready)
+                        if c >= 0 and (trip < 0 or p.dep[c, pos] < dep_row[pos]):
+                            trip, board = c, pos
+                            arr_row = p.arr[c].tolist()
+                            dep_row = p.dep[c].tolist()
         # walk to nearby stops after riding
         # a walk remembers the ride it follows: the stop it starts from may itself be reached
         # sooner on foot, which replaces that stop's own record

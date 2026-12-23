@@ -154,8 +154,6 @@ export type SweetSpotPoint = {
 };
 
 export type SweetSpot = {
-  origin: string;
-  destination: string;
   day: string;
   confidence: number;
   points: SweetSpotPoint[];
@@ -187,7 +185,7 @@ export type RouteNetwork = {
   platforms: Record<string, string>; // platform stop id -> station id
 };
 
-export type JourneyPlace = { name?: string; label?: string; stop_id?: string; station_id?: string; lat: number; lon: number };
+export type JourneyPlace = { name?: string; place_id?: string; stop_id?: string; station_id?: string; lat: number; lon: number };
 
 export type JourneyLeg =
   | { kind: "walk"; depart: string; arrive: string; minutes: number; from: JourneyPlace | Record<string, never>; to: JourneyPlace | Record<string, never> }
@@ -222,9 +220,22 @@ export type Journey = {
   reliability: { subway_legs: number; subway_legs_checked: number; extra_minutes: number; safe_depart: string; confidence: number };
 };
 
+export type Place = {
+  id: string;
+  name: string;
+  kind: "station" | "stop";
+  town: string | null;
+  lat: number;
+  lon: number;
+  routes: string[];
+  show_town?: boolean;
+  walk_minutes?: number;
+  metres?: number;
+};
+
 export type JourneysResponse = {
-  from: { label: string; lat: number; lon: number; source: string; alternatives: { label: string; lat: number; lon: number }[] };
-  to: { label: string; lat: number; lon: number; source: string; alternatives: { label: string; lat: number; lon: number }[] };
+  from: Place;
+  to: Place;
   mode: "depart" | "arrive";
   when: string;
   options: Journey[];

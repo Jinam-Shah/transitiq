@@ -2,7 +2,7 @@
 
 **Boston transit reliability, measured, not scheduled.** TransitIQ tells MBTA riders when the train *actually* comes, gives each rider a "leave by" time they can trust, and surfaces problems the official apps don't show: ghost trips, bus bunching, and elevator outages.
 
-> **Status:** Phase 9.7 (door-to-door trips on the whole network, buses included, from addresses or Google Maps links; bus pages; station departure boards; subway route options with reliability; live line status, step-free warnings, network map, line report cards, installable app).
+> **Status:** Phase 9.8 (one planner, MBTA stop to MBTA stop on the whole network, buses included, with nearby-stop suggestions and advanced walking/margin settings; bus pages; station departure boards; live line status, step-free warnings, network map, line report cards, installable app).
 >
 > **dbt docs:** https://jinam-shah.github.io/transitiq/ (schema, lineage and tests; row counts there come from a small synthetic sample, not real data).
 
@@ -24,7 +24,7 @@ This table is kept honest as the project grows. "LocalStack" means an AWS emulat
 | Model training (`transitiq-ml`, weekly DAG `transitiq_weekly_ml`) | `pipelines` / Airflow containers on the laptop; models and MLflow store on the `warehouse` volume | Built (Phase 7) |
 | Gold tables for the app | Local Docker Postgres always; **Neon free tier** when `NEON_DATABASE_URL` is set (`transitiq-gold publish`) | Built (Phase 5) |
 | Backend API (`transitiq-api`, FastAPI) | Local Docker `api` service on port 8000 (Phase 8); Render free tier planned for Phase 12 | Built locally (Phase 8) |
-| Door-to-door router (MBTA schedule, RAPTOR) | Inside the `api` service; it downloads the MBTA GTFS feed daily into the `gtfs` Docker volume (D-037) | Built locally (Phase 9.7) |
+| Trip router (MBTA schedule, RAPTOR) | Inside the `api` service; it downloads the MBTA GTFS feed daily into the `gtfs` Docker volume (D-037) | Built locally (Phase 9.7) |
 | Frontend (`web/`, Next.js) | Local Docker `web` service on port 3000 (Phase 9); Vercel free tier planned for Phase 12 | Built locally (Phase 9) |
 | Scheduled production jobs | GitHub Actions schedules | Planned |
 
@@ -188,9 +188,10 @@ Interactive docs at http://localhost:8000/docs. Every `/v1` endpoint works witho
 |---|---|
 | `GET /v1/planner/leave-by` | "Leave by 8:24 to arrive by 9:00 on 90% of days like this one", from the Phase 7 models, the schedule profile, the weather forecast and live alerts, with the timetable's answer for comparison |
 | `GET /v1/planner/trip` | Any two subway stations, with up to 3 changes: each leg with its Green Line branches, platform times and spread (D-035) |
-| `GET /v1/journeys` | Door to door between any two places (address, Google Maps link, `lat,lon`, station): walk, bus, subway, Silver Line, Commuter Rail; options best first; subway legs with the model's spread (D-037) |
+| `GET /v1/journeys` | Trip options between two MBTA stations or stops (ids from `/v1/places/*`), mixing bus, subway, Silver Line and Commuter Rail, best first; optional walking at either end; subway legs with the model's spread (D-037, D-038) |
+| `GET /v1/journeys/best-time` | Time to allow for each arrival time in a window ("When is it best to go?") |
 | `GET /v1/places/suggest` | Stations and stops matching what is typed, with the routes serving each (type-ahead) |
-| `GET /v1/places/resolve` | What a typed place means: coordinates, a Google Maps link, a station, or an OpenStreetMap address |
+| `GET /v1/places/nearby`, `/v1/places/lookup` | The closest stations and stops to a point, with walking minutes (the point is used for that answer only); one place by id |
 | `GET /v1/network/stations/{id}/routes` | Every route serving a station |
 | `GET /v1/planner/trips` | Up to 3 route options, best first, for "arrive by" or "leave at / leave now" (D-036) |
 | `GET /v1/planner/sweet-spot` | The same trip for every 15 minutes in a window: when it is quickest to travel |
@@ -219,9 +220,9 @@ Set `NEXTAUTH_SECRET` in `.env`, plus `DEMO_LOGIN_PASSWORD` (a local demo accoun
 | Page | What it shows |
 |---|---|
 | `/` | Where are you going? (planner), live status of every subway line, your next saved trip with a countdown |
-| `/plan` | **Anywhere:** start typing and pick any station or bus stop (suggested with its routes), or type an address, paste a Google Maps link, or use your location; leave now, leave at or arrive by; up to 5 options mixing walking, buses, subway, Silver Line and Commuter Rail, step by step with a map, "to be safe, leave by", live departures for the first ride. **Subway stations:** the reliability planner, with branch chips, elevator warnings and "When is it best to go?" |
+| `/plan` | One planner, MBTA stop to MBTA stop: pick From and To from suggestions (any station or bus stop, with the routes serving it); From also offers the stops near you. Leave now, leave at or arrive by. **Advanced:** walk to the first station, walk after the last one, margin. Up to 5 options mixing buses, subway, Silver Line and Commuter Rail, step by step with a map, elevator warnings, "to be safe, leave by", live departures for the first ride, departures at the start, and "When is it best to go?" for arrive-by trips |
 | `/buses`, `/buses/[id]` | Find a route by number or place; Silver Line and frequent routes; each route's map with live buses, alerts, and stops in order with the next buses |
-| `/commutes` ("My trips") | Saved trips (sign-in required), soonest first, each with its next leave-by time, beside the add form; save straight from the planner; export as JSON, delete one or all |
+| `/commutes` ("My trips") | Saved trips between any stations or stops (sign-in required), soonest first, each planned like the planner, beside the add form; save straight from the planner; export as JSON, delete one or all |
 | `/map` | Track shapes in line colours, stations (tap for next arrivals), vehicles pointing their way; all subway, Green B/C/D/E, Silver Line, any Commuter Rail line or bus route; nearest station from your location |
 | `/lines`, `/lines/[id]` | Report cards: a grade, the best and worst hours, hour-by-hour regularity and bunching, live alerts, stations |
 | `/stations`, `/stations/[id]` | Search and A-Z list; a departure board (each line with both directions, then Silver Line, Commuter Rail and buses), every route serving the station, elevator status, typical wait by hour |
@@ -266,8 +267,8 @@ GitHub Actions runs Ruff, pytest (including moto-mocked Lambda tests), `terrafor
 - No public per-day bus history was found; bus reliability will come from our own GTFS-Realtime sampling (Phase 6).
 - Airflow runs in single-container `standalone` mode with login disabled. Local development only.
 - The API's rate limits live in memory, so they are per process; fine for one free-tier instance, not for several (D-032).
-- Door-to-door trips are timed by the MBTA schedule; only subway legs carry a reliability estimate, because only the subway has public history (D-037). Walking uses straight-line distance x 1.25, not a street map.
-- Address lookup uses OpenStreetMap's Nominatim, which does not know every business or place of worship by name; paste a Google Maps link for an exact spot (D-037).
+- Trips are timed by the MBTA schedule; only subway legs carry a reliability estimate, because only the subway has public history (D-037). Walking between stops uses straight-line distance x 1.25, not a street map.
+- Trips start and end at MBTA stations or stops, not street addresses (D-038); walking to and from them is a setting, not a street route.
 - Building the compact timetable peaks near 900 MB of memory; fine in Docker on the laptop, too much for a 512 MB free host (to solve in Phase 12).
 - Sign-in is GitHub OAuth or a demo account; there is no email/password sign-up (D-034).
 - The models cover the subway only (LAMP history). Bus, commuter rail and ferry have no public per-day history (D-027).

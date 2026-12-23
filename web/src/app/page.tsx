@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { ArrowRight, Star } from "lucide-react";
 import { LineStatusBoard } from "@/components/LineStatusBoard";
-import { JourneyForm } from "@/components/JourneyForm";
-import { TripCard } from "@/components/TripCard";
+import { JourneyCard } from "@/components/JourneyCard";
+import { PlanForm } from "@/components/PlanForm";
 import { api } from "@/lib/api";
 import { currentUserId } from "@/lib/auth";
 import { listCommutes } from "@/lib/commutes";
-import { nextArriveBy, nextDays, roundedNow } from "@/lib/format";
-import type { Station } from "@/lib/network";
-import { plannerStations, stationNames } from "@/lib/stations";
-import type { AccessAlert, LineStatus, Trip } from "@/lib/types";
+import { nextDays } from "@/lib/format";
+import { commuteJourney } from "@/lib/journeys";
+import { planValues } from "@/lib/plan";
+import type { AccessAlert, JourneysResponse, LineStatus } from "@/lib/types";
 
 // rendered per request (the API is not reachable at build time); data is cached per fetch
 export const dynamic = "force-dynamic";
@@ -19,24 +19,15 @@ function greeting(): string {
   return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-async function nextTrip(uid: string | null): Promise<{ label: string; trip: Trip; walkTo: number; walkFrom: number } | null> {
+async function nextTrip(uid: string | null): Promise<{ label: string; data: JourneysResponse } | null> {
   if (!uid) return null;
   try {
-    const upcoming = (await listCommutes(uid))
-      .map((c) => ({ c, when: nextArriveBy(c.arrive_by, c.days) }))
-      .filter((x) => x.when)
-      .sort((a, b) => a.when!.localeCompare(b.when!));
-    const first = upcoming[0];
-    if (!first) return null;
-    const trip = await api<Trip>("v1/planner/trip", {
-      origin: first.c.origin,
-      destination: first.c.destination,
-      arrive_by: first.when!,
-      confidence: first.c.confidence,
-      walk_to_minutes: first.c.walk_to_minutes,
-      walk_from_minutes: first.c.walk_from_minutes,
-    }, 60);
-    return { label: first.c.label, trip, walkTo: first.c.walk_to_minutes, walkFrom: first.c.walk_from_minutes };
+    const commutes = await listCommutes(uid);
+    const planned = await Promise.all(commutes.map(async (c) => ({ c, ...(await commuteJourney(c)) })));
+    const soonest = planned
+      .filter((p) => p.data)
+      .sort((a, b) => a.data!.options[0].depart.localeCompare(b.data!.options[0].depart))[0];
+    return soonest ? { label: soonest.c.label, data: soonest.data! } : null;
   } catch {
     return null;
   }
@@ -44,13 +35,11 @@ async function nextTrip(uid: string | null): Promise<{ label: string; trip: Trip
 
 export default async function Home() {
   const uid = await currentUserId().catch(() => null);
-  const [stations, status, access, mine] = await Promise.all([
-    plannerStations().catch(() => [] as Station[]),
+  const [status, access, mine] = await Promise.all([
     api<{ data: LineStatus[] }>("v1/live/status", {}, 60).then((r) => r.data).catch(() => null),
     api<{ data: AccessAlert[] }>("v1/live/accessibility", {}, 120).then((r) => r.data).catch(() => [] as AccessAlert[]),
     nextTrip(uid),
   ]);
-  const names = stationNames(stations);
   return (
     <div className="space-y-8">
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-900 via-[#27237a] to-brand-700 p-6 text-white sm:p-8">
@@ -62,15 +51,7 @@ export default async function Home() {
         <p className="text-sm text-brand-100">{greeting()}</p>
         <h1 className="mt-1 max-w-xl text-3xl font-bold leading-tight tracking-tight sm:text-4xl">Where are you going?</h1>
         <div className="relative z-10 mt-5 rounded-2xl bg-white p-4 text-slate-900 shadow-lg sm:p-5">
-          {stations.length ? (
-            <JourneyForm
-              stations={stations}
-              values={{ from: "", to: "", mode: "now", day: nextDays(1)[0].value, time: roundedNow() }}
-              days={nextDays(7)}
-            />
-          ) : (
-            <p className="text-sm">The planner is starting up; try again shortly.</p>
-          )}
+          <PlanForm values={planValues({})} days={nextDays(7)} />
         </div>
       </section>
 
@@ -82,7 +63,7 @@ export default async function Home() {
                 <h2 className="text-lg font-semibold">Your next trip</h2>
                 <Link href="/commutes" className="text-sm">All my trips</Link>
               </div>
-              <TripCard trip={mine.trip} names={names} walkTo={mine.walkTo} walkFrom={mine.walkFrom} access={access} title={mine.label} />
+              <JourneyCard j={mine.data.options[0]} fromLabel={mine.data.from.name} toLabel={mine.data.to.name} access={access} title={mine.label} />
             </>
           ) : (
             <Link href="/commutes" className="card card-hover flex items-center gap-4 no-underline">

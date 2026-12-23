@@ -62,8 +62,8 @@ export default async function StationPage({ params }: { params: Promise<{ statio
           )}
         </div>
         <div className="flex gap-2">
-          <Link className="btn-secondary" href={`/plan?${new URLSearchParams({ from: s.stop_name })}`}>Plan from here</Link>
-          <Link className="btn-secondary" href={`/plan?${new URLSearchParams({ to: s.stop_name })}`}>Plan to here</Link>
+          <Link className="btn-secondary" href={`/plan?${new URLSearchParams({ from: stationId })}`}>Plan from here</Link>
+          <Link className="btn-secondary" href={`/plan?${new URLSearchParams({ to: stationId })}`}>Plan to here</Link>
         </div>
       </div>
       <section className="card">

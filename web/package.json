@@ -1,6 +1,6 @@
 {
   "name": "transitiq-web",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "private": true,
   "description": "TransitIQ frontend: Leave-By Planner, saved commutes, reliability pages, live map (Phase 9, D-034)",
   "scripts": {

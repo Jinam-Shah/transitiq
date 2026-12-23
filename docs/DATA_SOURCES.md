@@ -46,10 +46,9 @@ source=mbta_v3_facilities/snapshot_date=YYYY-MM-DD/facilities_<timestamp>.json
 - **Bus history:** LAMP publishes subway on-time performance per day, but we found no equivalent public per-day bus file (`lamp/bus_vehicle_events/index.csv` returned 403). Bus reliability will come from our own GTFS-Realtime sampling (Phase 6), so bus history will be shorter than subway history.
 - **Commuter rail** history is not in the LAMP subway files.
 
-## Schedule and addresses (door-to-door trips, D-037)
+## Schedule (trips on the whole network, D-037, D-038)
 
 - **MBTA GTFS** (`https://cdn.mbta.com/MBTA_GTFS.zip`, the full static schedule: subway, bus, Silver Line, Commuter Rail, ferry). Same license as the other MBTA data. Downloaded by the API at most once a day.
-- **OpenStreetMap Nominatim** (`https://nominatim.openstreetmap.org/search`) for street addresses and named places, © OpenStreetMap contributors, ODbL. Used under the [usage policy](https://operations.osmfoundation.org/policies/nominatim/): an identifying User-Agent, at most one request per second, no autocomplete, results cached for a day.
 
 ## Map tiles
 

@@ -9,7 +9,7 @@
     /v1/live/predictions, /v1/live/vehicles, /v1/live/alerts, /v1/live/status,
     /v1/live/accessibility
     /v1/network/routes, /v1/network/routes/{route_id}, /v1/network/stations/{id}/routes
-    /v1/journeys, /v1/places/resolve       door to door, any mode (D-037)
+    /v1/journeys, /v1/journeys/best-time, /v1/places/suggest|nearby|lookup   stop to stop (D-038)
 
 Every /v1 endpoint works without a key at a low per-IP rate; an X-API-Key raises the limit.
 """
@@ -35,7 +35,6 @@ from transitiq_api.ratelimit import RateLimiter
 from transitiq_api.routers import journeys, live, meta, network, planner, reliability
 from transitiq_api.security import KeyStore
 from transitiq_api.transit.data import TransitData
-from transitiq_api.transit.places import Places
 from transitiq_api.weather import WeatherClient
 
 log = logging.getLogger("transitiq_api")
@@ -58,7 +57,6 @@ class AppState:
     weather: WeatherClient
     planner: object | None
     transit: TransitData
-    places: Places
     background: set = field(default_factory=set)
 
 
@@ -92,13 +90,6 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
             weather=WeatherClient(client, cache, settings.weather_url),
             planner=_load_planner(settings),
             transit=TransitData(settings.gtfs_dir, settings.gtfs_url, settings.gtfs_zip),
-            places=Places(
-                client,
-                cache,
-                settings.geocoder_user_agent,
-                settings.nominatim_url,
-                settings.geocoder_interval,
-            ),
         )
         app.state.tiq.transit.ensure()  # load the MBTA schedule in the background
         try:

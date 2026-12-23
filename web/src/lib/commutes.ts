@@ -7,8 +7,9 @@ import { query } from "@/lib/db";
 
 export const commuteSchema = z.object({
   label: z.string().trim().min(1).max(60),
-  origin: z.string().regex(/^place-[A-Za-z0-9-]+$/),
-  destination: z.string().regex(/^place-[A-Za-z0-9-]+$/),
+  // any MBTA station ("place-...") or stop id (D-038)
+  origin: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/),
+  destination: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/),
   arrive_by: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   days: z.array(z.coerce.number().int().min(1).max(7)).min(1).max(7),
   walk_to_minutes: z.coerce.number().int().min(0).max(60).default(0),

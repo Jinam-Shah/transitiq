@@ -386,28 +386,6 @@ class Upstream:
                     ]
                 },
             )
-        if path == "/search":  # Nominatim
-            q = request.url.params.get("q", "").lower()
-            if "nowhere" in q:
-                return httpx.Response(200, json=[])
-            return httpx.Response(
-                200,
-                json=[
-                    {
-                        "display_name": "Home Street, Boston, United States",
-                        "lat": "42.3001",
-                        "lon": "-71.1001",
-                    },
-                    {
-                        "display_name": "Home Street, Quincy, United States",
-                        "lat": "42.25",
-                        "lon": "-71.0",
-                    },
-                ],
-            )
-        if path.startswith("/maps"):  # a Google short link
-            loc = "https://www.google.com/maps/place/Downtown+D/@42.3500,-71.0700,17z"
-            return httpx.Response(302, headers={"location": loc})
         if path == "/v1/forecast":
             hours = pd.date_range("2026-12-23", periods=96, freq="h")
             return httpx.Response(
@@ -449,8 +427,6 @@ def make_client(model_dir, upstream, gtfs_zip, tmp_path):
             "weather_url": "https://weather.test/v1/forecast",
             "gtfs_zip": gtfs_zip,
             "gtfs_dir": tmp_path / "gtfs",
-            "nominatim_url": "https://nominatim.test",
-            "geocoder_interval": 0.0,
             **over,
         }
         settings = Settings(database_url=database_url, anon_rate_per_minute=anon_rpm, **options)
