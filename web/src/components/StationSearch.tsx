@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, MapPin, X } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import { LineDots } from "@/components/LineDots";
 import { searchStations, type Station } from "@/lib/network";
 
@@ -135,33 +135,6 @@ export function StationSearch({
           No subway station matches &ldquo;{text}&rdquo;.
         </p>
       )}
-    </div>
-  );
-}
-
-/** From and To with a swap button; used by the planner, the home screen and saved trips. */
-export function FromTo({ stations, origin, destination, stacked = false }: {
-  stations: Station[];
-  origin?: string;
-  destination?: string;
-  stacked?: boolean;
-}) {
-  const [pair, setPair] = useState({ o: origin, d: destination, k: 0 });
-  return (
-    <div className={`grid items-end gap-3 ${stacked ? "" : "sm:grid-cols-[1fr_auto_1fr]"}`}>
-      <StationSearch key={`o${pair.k}`} stations={stations} name="origin" label="From" defaultValue={pair.o}
-        onSelect={(s) => setPair((p) => ({ ...p, o: s?.id }))} />
-      <button
-        type="button"
-        className="btn-secondary mb-0.5 h-[46px] justify-self-center px-3"
-        aria-label="Swap from and to"
-        title="Swap"
-        onClick={() => setPair((p) => ({ o: p.d, d: p.o, k: p.k + 1 }))}
-      >
-        <ArrowUpDown size={18} className={stacked ? "" : "sm:rotate-90"} />
-      </button>
-      <StationSearch key={`d${pair.k}`} stations={stations} name="destination" label="To" defaultValue={pair.d}
-        onSelect={(s) => setPair((p) => ({ ...p, d: s?.id }))} />
     </div>
   );
 }

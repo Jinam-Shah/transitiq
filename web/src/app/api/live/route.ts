@@ -15,7 +15,9 @@ const ALLOWED: Record<string, Spec> = {
   routes: { path: "v1/network/routes", params: [], multi: ["kind"], ttl: 3600 },
   network: { path: "v1/network/routes/{route}", params: [], ttl: 3600 },
   suggest: { path: "v1/places/suggest", params: [], ttl: 3600 },
+  nearby: { path: "v1/places/nearby", params: [], ttl: 0 },
 };
+const COORD = /^-?\d{1,3}\.\d{1,7}$/;
 const QUERY = /^[\p{L}\p{N} @&'.,/()-]{1,80}$/u; // what people type for a place
 const SAFE = /^[A-Za-z0-9._-]{1,64}$/;
 const ROUTE_LIST = /^[A-Za-z0-9._-]{1,64}(,[A-Za-z0-9._-]{1,64}){0,11}$/; // vehicles: up to 12 routes
@@ -32,6 +34,14 @@ export async function GET(request: Request) {
   for (const p of spec.multi ?? []) {
     const vs = url.searchParams.getAll(p).filter((v) => SAFE.test(v)).slice(0, 20);
     if (vs.length) params[p] = vs;
+  }
+  if (spec.path === "v1/places/nearby") {
+    // rounded to ~10 m; used for this answer only, never stored (D-038)
+    const lat = url.searchParams.get("lat") ?? "";
+    const lon = url.searchParams.get("lon") ?? "";
+    if (!COORD.test(lat) || !COORD.test(lon)) return NextResponse.json({ data: [] });
+    params.lat = Number(lat).toFixed(4);
+    params.lon = Number(lon).toFixed(4);
   }
   if (spec.path === "v1/places/suggest") {
     const q = url.searchParams.get("q") ?? "";

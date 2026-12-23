@@ -1,10 +1,10 @@
-import { Bus, Footprints, ShieldCheck, Ship, TrainFront, TramFront } from "lucide-react";
+import { Accessibility, Bus, Footprints, ShieldCheck, Ship, TrainFront, TramFront } from "lucide-react";
 import { BoardLive } from "@/components/BoardLive";
 import { Countdown } from "@/components/Countdown";
 import { RouteChip } from "@/components/LineDots";
 import { clockTime, dayLabel } from "@/lib/format";
 import { ROUTE_BY_ID } from "@/lib/network";
-import type { Journey, JourneyLeg } from "@/lib/types";
+import type { AccessAlert, Journey, JourneyLeg } from "@/lib/types";
 
 type Ride = Extract<JourneyLeg, { kind: "ride" }>;
 
@@ -25,14 +25,37 @@ export function rideName(leg: Ride): string {
 const MODE_ICON = { bus: Bus, silver_line: Bus, subway: TrainFront, light_rail: TramFront, commuter_rail: TrainFront, ferry: Ship, other: Bus };
 
 /** One option, start to finish: each walk and ride with times, stops and where to change. */
-export function JourneyCard({ j, fromLabel, toLabel, live = false }: { j: Journey; fromLabel: string; toLabel: string; live?: boolean }) {
+export function JourneyCard({
+  j,
+  fromLabel,
+  toLabel,
+  live = false,
+  title,
+  access = [],
+  actions,
+}: {
+  j: Journey;
+  fromLabel: string;
+  toLabel: string;
+  live?: boolean;
+  title?: string;
+  access?: AccessAlert[];
+  actions?: React.ReactNode;
+}) {
   const extra = j.reliability.extra_minutes;
   const firstRide = j.legs.find((l): l is Ride => l.kind === "ride");
+  const stations = new Set(
+    j.legs.flatMap((l) => (l.kind === "ride" ? [l.from.station_id, l.to.station_id] : [])).filter(Boolean) as string[],
+  );
+  const outages = access.filter((a) => a.stops.some((s) => stations.has(s)));
   return (
     <article className="card space-y-5 p-0" data-testid="journey">
       <div className="rounded-t-2xl bg-gradient-to-br from-brand-900 to-brand-700 p-5 text-white">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-brand-100">{dayLabel(j.depart)}</p>
+          <p className="text-sm text-brand-100">
+            {title ? <b className="text-white">{title} · </b> : null}
+            {dayLabel(j.depart)}
+          </p>
           <Countdown to={j.depart} />
         </div>
         <p className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">
@@ -47,7 +70,7 @@ export function JourneyCard({ j, fromLabel, toLabel, live = false }: { j: Journe
           </p>
         )}
       </div>
-      <ol className="space-y-0 px-5 pb-5">
+      <ol className="space-y-0 px-5 pb-2">
         <li className="flex gap-3 pb-3">
           <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-[3px] border-slate-400 bg-white" />
           <p className="text-sm font-semibold">{fromLabel}</p>
@@ -58,7 +81,8 @@ export function JourneyCard({ j, fromLabel, toLabel, live = false }: { j: Journe
               <span className="absolute bottom-0 left-[6px] top-0 border-l-2 border-dashed border-slate-300" aria-hidden="true" />
               <span className="relative z-10 mt-0.5 rounded-full bg-white p-0.5 text-slate-500"><Footprints size={12} /></span>
               <p className="text-sm text-slate-600">
-                Walk {leg.minutes} min{leg.to && "name" in leg.to && leg.to.name ? ` to ${leg.to.name}` : ""}
+                Walk {leg.minutes} min
+                {leg.to && "name" in leg.to && leg.to.name ? ` to ${leg.to.name}` : leg.from && "name" in leg.from && leg.from.name && i === j.legs.length - 1 ? " to your destination" : ""}
               </p>
             </li>
           ) : (
@@ -93,13 +117,30 @@ export function JourneyCard({ j, fromLabel, toLabel, live = false }: { j: Journe
             </li>
           ),
         )}
+        {j.legs[j.legs.length - 1]?.kind === "ride" ? null : (
         <li className="flex gap-3">
           <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-[3px] border-slate-800 bg-slate-800" />
           <p className="text-sm font-semibold">
             {toLabel} <span className="font-normal text-slate-500">· {clockTime(j.arrive)}</span>
           </p>
         </li>
+        )}
       </ol>
+      {(outages.length > 0 || actions) && (
+        <div className="space-y-3 px-5 pb-5">
+          {outages.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">
+                <Accessibility size={15} className="inline align-[-2px]" /> Elevator or escalator out on this trip
+              </p>
+              <ul className="mt-1 list-disc pl-5">
+                {outages.slice(0, 4).map((a) => <li key={a.alert_id}>{a.header}</li>)}
+              </ul>
+            </div>
+          )}
+          {actions && <div className="flex flex-wrap items-center justify-end gap-3">{actions}</div>}
+        </div>
+      )}
     </article>
   );
 }

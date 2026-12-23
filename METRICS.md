@@ -198,10 +198,21 @@ After D-033 on **42 real days** (2026-11-10 to 2026-12-21), 10 held-out days:
 | 2026-12-22 | MBTA schedule (GTFS, feed of 2026-12-17) | 34 MB zip; 10,336 stops, 398 routes, 167,530 trips, 4,417,634 stop times; one weekday: 17,364 trips in 660 patterns, 7,757 boardable stops, 75,692 footpaths | SANDBOX | `transit.gtfs.build`, `Timetable.day` |
 | 2026-12-22 | Compacting the schedule / loading it | build 23.5 s, peak 908 MB, writes 4 MB arrays + 13 MB JSON; load 0.2 s; one day 0.1 s; resident ~240 MB | SANDBOX | same |
 | 2026-12-22 | Router latency over 100 random stop-to-stop trips (options included) | leave at: p50 205 ms, p95 369 ms, options found for 97 of 100; arrive by: p50 1,746 ms, p95 3,210 ms, 95 of 100; 0 journeys with legs out of order or arriving late | SANDBOX | consistency script over `options` / `options_arriving_by` |
-| 2026-12-22 | Example: 360 Longwood Ave to Burlington Mall Road, leave 8:00 | 85 min: bus 85, Red Line from Kendall, 350 from Alewife; from Longwood Medical Area station: Green E, Red, 350 (84 min) | SANDBOX, real schedule, Nominatim | `/v1/journeys` |
+| 2026-12-22 | Example: 360 Longwood Ave to Burlington Mall Road, leave 8:00 | 85 min: bus 85, Red Line from Kendall, 350 from Alewife; from Longwood Medical Area station: Green E, Red, 350 (84 min) | SANDBOX, real schedule, Nominatim (address lookup removed in D-038) | `/v1/journeys` |
 | 2026-12-22 | Departure boards | Ashmont: Red (to Alewife), Mattapan, buses 15-240; Kenmore: Green Westbound/Eastbound + buses 8, 9, 19, 57, 60; South Station: Red, Silver Line, 8 Commuter Rail lines (before: Kenmore and Government Center showed only buses or one branch) | SANDBOX (Chromium, live MBTA) | e2e script |
 | 2026-12-22 | Stop and station suggestions | 6,209 names (shuttles excluded), 1-3 ms per lookup; "lma" -> Longwood Medical Area, "mass ave" -> Massachusetts Avenue + its bus stops, "burlington" -> the 350's stops | SANDBOX | `TransitData.suggest` |
 | 2026-12-22 | Tests | 43 API tests (+10: tiny two-route feed, router, arrive by, places and Google links, suggestions, endpoints, predictions order); full Python suite 222 passed; 37 Vitest tests | SANDBOX and CI | `pytest`, `npm test` |
+
+## One planner, stop to stop (Phase 9.8, D-038)
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-23 | Places to start or end at | 6,288 (stations with all their platforms; bus stops grouped by name within 300 m); index built in 3.7 s at load | SANDBOX, MBTA feed of 2026-12-17 | `StopIndex` |
+| 2026-12-23 | Router search, LMA to Burlington Mall Rd / to Alewife | 43 ms / 21 ms per search (was 96 ms; Python lists instead of numpy indexing, binary search on sorted departures) | SANDBOX | `search` timing loop |
+| 2026-12-23 | 100 random stop-to-stop trips | leave at: p50 82 ms, p95 145 ms (4 vehicles); trips with no option: 16 with only the chosen stop, 7 adding stops within ~250 m (across the street), 1 with up to 5 vehicles (a limited-service route); 0 inconsistent | SANDBOX | random-pairs script |
+| 2026-12-23 | "When is it best to go?" (9 arrival times) | 1.6 s (LMA to Alewife) to 3.5 s (LMA to Burlington), streamed after the trip, cached 10 min | SANDBOX | `best_by_arrival` |
+| 2026-12-23 | Browser check | From: "Near you" (location at LMA) listed Huntington Ave @ Longwood Ave and Longwood Medical Area, 3 min walk; To: "burlington mall rd @ mea"; arrive by 9:30 with 5 min walk: E, Red, 350 (7:58 to 9:25, safe 7:46) or 65, Orange, 354, 350; best-time chart; saved to My trips with both stops filled in; "Plan from here" on Kenmore filled From; old Anywhere and Subway-stations tabs gone; phone layout; no page errors | SANDBOX (Chromium, live MBTA) | e2e script |
+| 2026-12-23 | Tests | 46 API tests; full Python suite 225 passed; 39 Vitest tests (stop picker with nearby stops, planner URL, journey card) | SANDBOX and CI | `pytest`, `npm test` |
 
 ## Sections to fill as phases complete
 

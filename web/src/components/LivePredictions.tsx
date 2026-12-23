@@ -70,12 +70,11 @@ export function LivePredictions({ stop, compact = false }: { stop: string; compa
           </div>
         </div>
       ))}
-      {!compact &&
-        board.others.map((group) => (
+      {board.others.map((group) => (
           <div key={group.kind}>
             <p className="mb-1 font-semibold">{group.title}</p>
-            <ul className="grid gap-x-6 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-y-0">
-              {group.rows.slice(0, 12).map((a, i) => <Row key={i} a={a} />)}
+            <ul className={`grid gap-x-6 divide-y divide-slate-100 ${compact ? "" : "sm:grid-cols-2 sm:divide-y-0"}`}>
+              {group.rows.slice(0, compact ? 6 : 12).map((a, i) => <Row key={i} a={a} />)}
             </ul>
           </div>
         ))}

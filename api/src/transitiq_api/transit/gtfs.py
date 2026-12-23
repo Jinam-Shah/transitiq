@@ -28,6 +28,7 @@ import pyarrow as pa
 import pyarrow.csv as pc
 
 GTFS_URL = "https://cdn.mbta.com/MBTA_GTFS.zip"
+FORMAT = 2  # bump when build() writes something new; older builds are redone (D-038)
 DAY = 86_400
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 # route_type: 0 light rail, 1 subway, 2 commuter rail, 3 bus, 4 ferry
@@ -81,6 +82,7 @@ def build(zip_path: Path, out_dir: Path) -> dict:
             "wheelchair_boarding",
             "platform_name",
             "vehicle_type",
+            "municipality",
         ],
     )
     routes = _read(
@@ -154,6 +156,7 @@ def build(zip_path: Path, out_dir: Path) -> dict:
         return df.where(df.notna(), None).to_dict("list")
 
     meta = {
+        "format": FORMAT,
         "stops": records(stops),
         "routes": records(routes),
         "trips": records(trips),
@@ -183,6 +186,25 @@ class Pattern:
     dep: np.ndarray
     pick: np.ndarray  # (n_stops,) 1 = no boarding here
     drop: np.ndarray
+    _lists: tuple | None = field(default=None, repr=False)
+    _cols: list | None = field(default=None, repr=False)
+
+    def lists(self) -> tuple[list[int], list[bool], list[bool]]:
+        """Stops and boarding flags as Python lists (the router reads them one at a time)."""
+        if self._lists is None:
+            self._lists = (self.stops.tolist(), self.pick.tolist(), self.drop.tolist())
+        return self._lists
+
+    def column(self, pos: int) -> list[int] | None:
+        """Departures at one stop as a sorted list, or None if trips overtake each other there."""
+        if self._cols is None:
+            self._cols = [None] * self.dep.shape[1]
+        col = self._cols[pos]
+        if col is None:
+            values = self.dep[:, pos]
+            col = values.tolist() if bool(np.all(values[1:] >= values[:-1])) else False
+            self._cols[pos] = col
+        return col or None
 
 
 @dataclass
@@ -210,6 +232,8 @@ class Timetable:
         self.parent = s["parent_station"]
         self.wheelchair = [x == "1" for x in s["wheelchair_boarding"]]
         self.platform = s["platform_name"]
+        self.town = s.get("municipality") or [None] * len(self.stop_id)
+        self.format = meta.get("format", 1)
         self.stop_by_id = {sid: i for i, sid in enumerate(self.stop_id)}
         r = meta["routes"]
         self.routes = [

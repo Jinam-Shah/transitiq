@@ -1,14 +1,14 @@
 import { redirect } from "next/navigation";
 import { Download, Trash2 } from "lucide-react";
-import { FromTo } from "@/components/StationSearch";
-import { TripCard } from "@/components/TripCard";
+import { JourneyCard } from "@/components/JourneyCard";
+import { StopPicker } from "@/components/StopPicker";
 import { api } from "@/lib/api";
 import { currentUserId } from "@/lib/auth";
 import { listCommutes } from "@/lib/commutes";
-import { dayNames, nextArriveBy } from "@/lib/format";
-import type { Station } from "@/lib/network";
-import { plannerStations, stationNames } from "@/lib/stations";
-import type { AccessAlert, Trip } from "@/lib/types";
+import { dayNames } from "@/lib/format";
+import { commuteJourney } from "@/lib/journeys";
+import { PLACE_ID } from "@/lib/plan";
+import type { AccessAlert, Place } from "@/lib/types";
 import { removeAllCommutes, removeCommute, saveCommute } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -16,10 +16,15 @@ export const metadata = { title: "My trips" };
 
 const WALKS = [0, 2, 5, 8, 10, 15, 20];
 const ERRORS: Record<string, string> = {
-  invalid: "Please fill in every field, pick both stations from the suggestions, and at least one day.",
-  "same-station": "From and To must be different stations.",
+  invalid: "Please give the trip a name, pick both stops from the suggestions, and at least one day.",
+  "same-station": "From and To must be different places.",
   full: "You can save up to 20 trips.",
 };
+
+async function lookup(id?: string): Promise<Place | null> {
+  if (!id || !PLACE_ID.test(id)) return null;
+  return api<Place>("v1/places/lookup", { id }, 3600).catch(() => null);
+}
 
 export default async function CommutesPage({ searchParams }: {
   searchParams: Promise<Record<string, string | undefined>>;
@@ -30,41 +35,21 @@ export default async function CommutesPage({ searchParams }: {
     const back = `/commutes${sp.origin ? `?${new URLSearchParams(sp as Record<string, string>)}` : ""}`;
     redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(back)}`);
   }
-  const [commutes, stations] = await Promise.all([
-    listCommutes(uid),
-    plannerStations().catch(() => [] as Station[]),
+  const commutes = await listCommutes(uid);
+  const [plans, from, to] = await Promise.all([
+    Promise.all(commutes.map(async (c) => ({ c, ...(await commuteJourney(c)) }))),
+    lookup(sp.origin),
+    lookup(sp.destination),
   ]);
-  const names = stationNames(stations);
-  const plans = await Promise.all(
-    commutes.map(async (c) => {
-      const when = nextArriveBy(c.arrive_by, c.days);
-      if (!when) return { c, trip: null as Trip | null, error: "no upcoming day" };
-      try {
-        const trip = await api<Trip>(
-          "v1/planner/trip",
-          {
-            origin: c.origin,
-            destination: c.destination,
-            arrive_by: when,
-            confidence: c.confidence,
-            walk_to_minutes: c.walk_to_minutes,
-            walk_from_minutes: c.walk_from_minutes,
-          },
-          60,
-        );
-        return { c, trip, error: null };
-      } catch (e) {
-        return { c, trip: null, error: e instanceof Error ? e.message : String(e) };
-      }
-    }),
-  );
-  const ids = [...new Set(plans.flatMap((p) => p.trip?.legs.flatMap((l) => [l.origin, l.destination]) ?? []))];
+  const ids = [
+    ...new Set(plans.flatMap((p) => p.data?.options[0].legs.flatMap((l) => (l.kind === "ride" ? [l.from.station_id, l.to.station_id] : [])) ?? [])),
+  ].filter(Boolean) as string[];
   const access = ids.length
     ? await api<{ data: AccessAlert[] }>("v1/live/accessibility", { station: ids.slice(0, 20) }, 120)
         .then((r) => r.data)
         .catch(() => [] as AccessAlert[])
     : [];
-  const sorted = [...plans].sort((a, b) => (a.trip?.leave_by ?? "9").localeCompare(b.trip?.leave_by ?? "9"));
+  const sorted = [...plans].sort((a, b) => (a.data?.options[0].depart ?? "9").localeCompare(b.data?.options[0].depart ?? "9"));
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -86,16 +71,15 @@ export default async function CommutesPage({ searchParams }: {
               No saved trips yet. Add one here, or plan a trip and tap <b>Save to My trips</b>.
             </div>
           )}
-          {sorted.map(({ c, trip, error }) =>
-            trip ? (
-              <TripCard
+          {sorted.map(({ c, data, error }) =>
+            data ? (
+              <JourneyCard
                 key={c.id}
-                trip={trip}
-                names={names}
-                walkTo={c.walk_to_minutes}
-                walkFrom={c.walk_from_minutes}
-                access={access}
+                j={data.options[0]}
+                fromLabel={data.from.name}
+                toLabel={data.to.name}
                 title={c.label}
+                access={access}
                 actions={
                   <span className="flex items-center gap-2">
                     <span className="text-xs text-slate-500">{dayNames(c.days)} · arrive {c.arrive_by}</span>
@@ -121,9 +105,10 @@ export default async function CommutesPage({ searchParams }: {
           <h2 className="text-lg font-semibold">Add a trip</h2>
           <label className="label">
             Name
-            <input className="field" name="label" placeholder="Work, Gym, Mom's…" maxLength={60} required />
+            <input className="field" name="label" placeholder="Work, Gym, Temple…" maxLength={60} required />
           </label>
-          <FromTo stations={stations} origin={sp.origin} destination={sp.destination} stacked />
+          <StopPicker name="origin" label="From" initial={from} nearMe />
+          <StopPicker name="destination" label="To" initial={to} />
           <div className="grid grid-cols-2 gap-3">
             <label className="label">
               Arrive by
@@ -138,15 +123,15 @@ export default async function CommutesPage({ searchParams }: {
               </select>
             </label>
             <label className="label">
-              Walk to station
-              <select className="field" name="walk_to_minutes" defaultValue={sp.walk_to ?? "5"}>
-                {WALKS.map((m) => <option key={m} value={m}>{m} min</option>)}
+              Walk to first stop
+              <select className="field" name="walk_to_minutes" defaultValue={sp.walk_to ?? "0"}>
+                {WALKS.map((m) => <option key={m} value={m}>{m ? `${m} min` : "None"}</option>)}
               </select>
             </label>
             <label className="label">
-              Walk at the end
+              Walk after last stop
               <select className="field" name="walk_from_minutes" defaultValue={sp.walk_from ?? "0"}>
-                {WALKS.map((m) => <option key={m} value={m}>{m} min</option>)}
+                {WALKS.map((m) => <option key={m} value={m}>{m ? `${m} min` : "None"}</option>)}
               </select>
             </label>
           </div>

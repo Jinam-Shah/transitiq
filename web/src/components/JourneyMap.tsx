@@ -25,9 +25,11 @@ export default function JourneyMap({ j, from, to }: { j: Journey; from: [number,
       pieces.push({ pts: leg.path, color: leg.color, dashed: false, label: leg.route_short ?? leg.route_name ?? "" });
       last = leg.path[leg.path.length - 1];
     } else {
+      // a walk ends where it says, else where the next ride starts, else at the destination
       const next = j.legs[i + 1];
-      const end: [number, number] = next && next.kind === "ride" ? next.path[0] : to;
-      pieces.push({ pts: [last, end], color: "#64748b", dashed: true });
+      const target = leg.to && "lat" in leg.to && leg.to.lat !== undefined ? ([leg.to.lat, leg.to.lon] as [number, number]) : null;
+      const end: [number, number] = target ?? (next && next.kind === "ride" ? next.path[0] : to);
+      if (end[0] !== last[0] || end[1] !== last[1]) pieces.push({ pts: [last, end], color: "#64748b", dashed: true });
       last = end;
     }
   });

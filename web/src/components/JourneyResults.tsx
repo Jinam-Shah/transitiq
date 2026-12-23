@@ -3,10 +3,22 @@
 import { useState } from "react";
 import { JourneyCard, JourneySummary } from "@/components/JourneyCard";
 import { JourneyMapClient } from "@/components/LiveMapClient";
-import type { JourneysResponse } from "@/lib/types";
+import Link from "next/link";
+import { Star } from "lucide-react";
+import type { AccessAlert, JourneysResponse } from "@/lib/types";
 
 /** Options as tabs; the chosen one step by step, with its map beside it. */
-export function JourneyResults({ data, live }: { data: JourneysResponse; live: boolean }) {
+export function JourneyResults({
+  data,
+  live,
+  access = [],
+  saveHrefs = [],
+}: {
+  data: JourneysResponse;
+  live: boolean;
+  access?: AccessAlert[];
+  saveHrefs?: string[];
+}) {
   const [chosen, setChosen] = useState(0);
   const j = data.options[chosen];
   return (
@@ -28,7 +40,20 @@ export function JourneyResults({ data, live }: { data: JourneysResponse; live: b
         </div>
       )}
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-        <JourneyCard j={j} fromLabel={data.from.label} toLabel={data.to.label} live={live} />
+        <JourneyCard
+          j={j}
+          fromLabel={data.from.name}
+          toLabel={data.to.name}
+          live={live}
+          access={access}
+          actions={
+            saveHrefs[chosen] ? (
+              <Link href={saveHrefs[chosen]} className="btn-secondary">
+                <Star size={16} /> Save to My trips
+              </Link>
+            ) : undefined
+          }
+        />
         <div className="lg:sticky lg:top-20 lg:self-start">
           <JourneyMapClient j={j} from={[data.from.lat, data.from.lon]} to={[data.to.lat, data.to.lon]} />
         </div>
