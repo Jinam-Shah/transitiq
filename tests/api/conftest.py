@@ -230,6 +230,7 @@ class Upstream:
     def __init__(self):
         self.calls: dict[str, int] = {}
         self.fail = False
+        self.extra_alerts: list[dict] = []  # appended to /alerts answers (Commute Guard tests)
 
     def handler(self, request):
         import httpx
@@ -313,6 +314,7 @@ class Upstream:
                             },
                         },
                     ]
+                    + self.extra_alerts
                 },
             )
         if path == "/routes":

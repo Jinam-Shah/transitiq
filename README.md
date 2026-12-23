@@ -2,7 +2,7 @@
 
 **Boston transit reliability, measured, not scheduled.** TransitIQ tells MBTA riders when the train *actually* comes, gives each rider a "leave by" time they can trust, and surfaces problems the official apps don't show: ghost trips, bus bunching, and elevator outages.
 
-> **Status:** Phase 9.8 (one planner, MBTA stop to MBTA stop on the whole network, buses included, with nearby-stop suggestions and advanced walking/margin settings; bus pages; station departure boards; live line status, step-free warnings, network map, line report cards, installable app).
+> **Status:** Phase 10 (Commute Guard: push notifications and email when a saved trip is disrupted, and a weekly email; one stop-to-stop planner on the whole network, buses included; bus pages; station departure boards; live line status, step-free warnings, network map, line report cards, installable app).
 >
 > **dbt docs:** https://jinam-shah.github.io/transitiq/ (schema, lineage and tests; row counts there come from a small synthetic sample, not real data).
 
@@ -26,7 +26,8 @@ This table is kept honest as the project grows. "LocalStack" means an AWS emulat
 | Backend API (`transitiq-api`, FastAPI) | Local Docker `api` service on port 8000 (Phase 8); Render free tier planned for Phase 12 | Built locally (Phase 8) |
 | Trip router (MBTA schedule, RAPTOR) | Inside the `api` service; it downloads the MBTA GTFS feed daily into the `gtfs` Docker volume (D-037) | Built locally (Phase 9.7) |
 | Frontend (`web/`, Next.js) | Local Docker `web` service on port 3000 (Phase 9); Vercel free tier planned for Phase 12 | Built locally (Phase 9) |
-| Scheduled production jobs | GitHub Actions schedules | Planned |
+| Commute Guard checks and weekly email | Airflow DAGs `transitiq_commute_guard` (every 15 min) and `transitiq_weekly_digest` (Sundays 6 pm Boston) in local Docker, calling the `api` service; push via Web Push (VAPID), email via Gmail SMTP | Built locally (Phase 10) |
+| Scheduled production jobs | GitHub Actions schedules | Planned (Phase 12) |
 
 ## Repository layout
 
@@ -222,7 +223,7 @@ Set `NEXTAUTH_SECRET` in `.env`, plus `DEMO_LOGIN_PASSWORD` (a local demo accoun
 | `/` | Where are you going? (planner), live status of every subway line, your next saved trip with a countdown |
 | `/plan` | One planner, MBTA stop to MBTA stop: pick From and To from suggestions (any station or bus stop, with the routes serving it); From also offers the stops near you. Leave now, leave at or arrive by. **Advanced:** walk to the first station, walk after the last one, margin. Up to 5 options mixing buses, subway, Silver Line and Commuter Rail, step by step with a map, elevator warnings, "to be safe, leave by", live departures for the first ride, departures at the start, and "When is it best to go?" for arrive-by trips |
 | `/buses`, `/buses/[id]` | Find a route by number or place; Silver Line and frequent routes; each route's map with live buses, alerts, and stops in order with the next buses |
-| `/commutes` ("My trips") | Saved trips between any stations or stops (sign-in required), soonest first, each planned like the planner, beside the add form; save straight from the planner; export as JSON, delete one or all |
+| `/commutes` ("My trips") | Saved trips between any stations or stops (sign-in required), soonest first, each planned like the planner; Commute Guard settings (notifications on this device, email, weekly email, quiet hours, test) and a bell per trip; export as JSON (trips, settings, devices, notifications); delete all my data |
 | `/map` | Track shapes in line colours, stations (tap for next arrivals), vehicles pointing their way; all subway, Green B/C/D/E, Silver Line, any Commuter Rail line or bus route; nearest station from your location |
 | `/lines`, `/lines/[id]` | Report cards: a grade, the best and worst hours, hour-by-hour regularity and bunching, live alerts, stations |
 | `/stations`, `/stations/[id]` | Search and A-Z list; a departure board (each line with both directions, then Silver Line, Commuter Rail and buses), every route serving the station, elevator status, typical wait by hour |
@@ -231,6 +232,24 @@ Set `NEXTAUTH_SECRET` in `.env`, plus `DEMO_LOGIN_PASSWORD` (a local demo accoun
 **Install it as an app:** open the site in Chrome or Edge (desktop or Android) and choose *Install TransitIQ* (the prompt, or the install icon in the address bar); on iPhone use Safari's *Share, Add to Home Screen*. It opens full screen with a bottom tab bar; recently opened pages work offline (the service worker runs in production builds only).
 
 The browser talks only to the Next.js server; the server calls the API with its key and keeps saved commutes in Postgres (`app` schema), never in the public API (D-034).
+
+## Commute Guard (Phase 10)
+
+About an hour before you would leave for a saved trip, the API checks it against live MBTA alerts, only on the part of each route you ride. If your bus or train is delayed, you get a push notification (and an email, if you chose) with a new leave-by time; if it is suspended, replaced by shuttles or your stop is closed, you get another way to go. Elevator outages at your stations are mentioned. On Sunday evenings you can get an email with your trips' leave-by times and any closures planned on your routes. Each notice is sent once per trip, day and set of alerts, outside your quiet hours (D-039).
+
+Set it up once (all free; values go in `.env`, never in Git):
+
+1. A shared secret: `python -c "import secrets; print(secrets.token_urlsafe(32))"` -> `TRANSITIQ_GUARD_TOKEN`.
+2. Web Push keys: `docker compose run --rm api python -m transitiq_api.cli vapid-keys` -> `TRANSITIQ_VAPID_PUBLIC_KEY`, `TRANSITIQ_VAPID_PRIVATE_KEY`.
+3. Gmail: turn on 2-Step Verification, create an app password (Google Account > Security > App passwords) -> `TRANSITIQ_SMTP_USER` (your Gmail address), `TRANSITIQ_SMTP_PASSWORD` (the 16 letters).
+4. `docker compose up -d --build api web airflow`, then in Airflow (http://localhost:8080) unpause `transitiq_commute_guard` and `transitiq_weekly_digest`.
+5. In the app, My trips > Commute Guard: turn on notifications on this device, add your email, Send me a test.
+
+Push works in Chrome, Edge and Firefox on desktop and Android, and on iPhone only for the app added to the home screen; browsers allow it on `localhost` and on HTTPS sites (your phone, until Phase 12, needs the deployed HTTPS app). The internal endpoints (`/internal/guard/run`, `/weekly`, `/test`) are hidden and refused without the token; a dry run shows what would be sent:
+
+```powershell
+Invoke-RestMethod -Method Post -Headers @{ "X-Guard-Token" = $env:TRANSITIQ_GUARD_TOKEN } "http://localhost:8000/internal/guard/run?dry_run=true"
+```
 
 ## AWS ingestion design (on LocalStack)
 
@@ -271,6 +290,7 @@ GitHub Actions runs Ruff, pytest (including moto-mocked Lambda tests), `terrafor
 - Trips start and end at MBTA stations or stops, not street addresses (D-038); walking to and from them is a setting, not a street route.
 - Building the compact timetable peaks near 900 MB of memory; fine in Docker on the laptop, too much for a 512 MB free host (to solve in Phase 12).
 - Sign-in is GitHub OAuth or a demo account; there is no email/password sign-up (D-034).
+- Commute Guard runs while the laptop and Airflow are on; until deployment (Phase 12) it misses trips when they are off. Bus and Commuter Rail disruptions come from MBTA alerts only (there is no model for them); delays without an alert are not caught (D-039).
 - The models cover the subway only (LAMP history). Bus, commuter rail and ferry have no public per-day history (D-027).
 - Training uses observed weather; the planner will use a forecast, which is less accurate. Recent delay is known only for "leave now" plans; for a future date it is set to typical (D-027).
 

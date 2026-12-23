@@ -33,8 +33,13 @@ async def stations(request: Request, line: str | None = None, p=Depends(planner)
 
 
 async def _calendar(request: Request, days: list[date]) -> dict[date, tuple[int, str, int]]:
+    return await calendar_for(state(request), days)
+
+
+async def calendar_for(s, days: list[date]) -> dict[date, tuple[int, str, int]]:
+    """Day of week, day type and holiday flag from gold.dim_date (a fallback rule without it)."""
     out = {d: calendar_fallback(d) for d in days}
-    db = state(request).db
+    db = s.db
     if db is not None:
         rows = await db.fetch_all(
             "SELECT date, day_of_week, day_type, is_holiday::int AS is_holiday "
@@ -116,9 +121,12 @@ async def leave_by(
 
 
 async def _trip_conditions(request: Request, days: list[date]):
+    return await trip_conditions(state(request), days)
+
+
+async def trip_conditions(s, days: list[date]):
     """Conditions for any (time, line): calendar, forecast, and that line's alerts."""
-    s = state(request)
-    calendar = await _calendar(request, days)
+    calendar = await calendar_for(s, days)
     forecast = None
     try:
         forecast, _ = await s.weather.forecast()

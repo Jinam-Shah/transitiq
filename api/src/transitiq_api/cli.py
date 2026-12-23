@@ -5,6 +5,7 @@ transitiq-api create-key --name "frontend" [--rpm 600]     # prints the key once
 transitiq-api revoke-key tiq_AbC123                         # by its prefix
 transitiq-api list-keys
 transitiq-api stats [--hours 24]                            # p50/p95 latency per route
+transitiq-api vapid-keys                                    # Web Push keys for .env (D-039)
 """
 
 from __future__ import annotations
@@ -33,7 +34,27 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list-keys", help="list keys (prefixes only)")
     st = sub.add_parser("stats", help="request latency from api.request_log")
     st.add_argument("--hours", type=int, default=24)
+    sub.add_parser("vapid-keys", help="new Web Push (VAPID) keys to put in .env")
     return p
+
+
+def vapid_keys() -> tuple[str, str]:
+    """(public, private) as base64url: the browser needs the public, the API the private."""
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    raw_public = key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+    raw_private = key.private_numbers().private_value.to_bytes(32, "big")
+
+    def b64(b: bytes) -> str:
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+    return b64(raw_public), b64(raw_private)
 
 
 def _connect(settings: Settings):
@@ -47,6 +68,12 @@ def _connect(settings: Settings):
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings = Settings.from_env()
+    if args.command == "vapid-keys":
+        public, private = vapid_keys()
+        print("# Web Push keys for .env (keep the private one secret, never commit it)")
+        print(f"TRANSITIQ_VAPID_PUBLIC_KEY={public}")
+        print(f"TRANSITIQ_VAPID_PRIVATE_KEY={private}")
+        return 0
     if args.command == "serve":
         import uvicorn
 

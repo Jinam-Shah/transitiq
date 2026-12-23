@@ -17,10 +17,10 @@ export const commuteSchema = z.object({
   confidence: z.coerce.number().refine((v) => [0.5, 0.8, 0.9, 0.95].includes(v)).default(0.9),
 });
 export type CommuteInput = z.infer<typeof commuteSchema>;
-export type Commute = CommuteInput & { id: string; created_at: string };
+export type Commute = CommuteInput & { id: string; created_at: string; guard: boolean };
 
 const COLUMNS = `id, label, origin, destination, to_char(arrive_by, 'HH24:MI') AS arrive_by,
-  days, walk_to_minutes, walk_from_minutes, confidence, created_at`;
+  days, walk_to_minutes, walk_from_minutes, confidence, guard, created_at`;
 
 export async function listCommutes(userId: string): Promise<Commute[]> {
   return query<Commute>(
@@ -46,12 +46,22 @@ export async function addCommute(userId: string, c: CommuteInput): Promise<void>
 
 export async function deleteCommute(userId: string, id: string): Promise<void> {
   await query("DELETE FROM app.commutes WHERE user_id = $1 AND id = $2", [userId, id]);
+  await query("DELETE FROM app.notification_log WHERE user_id = $1 AND commute_id = $2", [userId, id]);
 }
 
+/** Commute Guard on or off for one trip. */
+export async function setTripGuard(userId: string, id: string, on: boolean): Promise<void> {
+  await query("UPDATE app.commutes SET guard = $3 WHERE user_id = $1 AND id = $2", [userId, id, on]);
+}
+
+/** Everything kept for a rider: trips, Commute Guard settings, devices and log (spec J). */
 export async function deleteAllCommutes(userId: string): Promise<number> {
   const rows = await query<{ id: string }>(
     "DELETE FROM app.commutes WHERE user_id = $1 RETURNING id",
     [userId],
   );
+  for (const table of ["app.guard_settings", "app.push_subscriptions", "app.notification_log"]) {
+    await query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+  }
   return rows.length;
 }
