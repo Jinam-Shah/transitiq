@@ -99,6 +99,16 @@ def test_dag_file_only_imports_orchestration_from_our_package(dag):
     assert ours == ["transitiq_pipelines.orchestration"]
 
 
+def test_commute_guard_dags_call_the_api_with_the_token_only():
+    text = (ROOT / "pipelines/airflow/dags/transitiq_commute_guard.py").read_text()
+    imports = re.findall(r"^(?:from (\S+) import|import (\S+))", text, re.M)
+    modules = {a or b for a, b in imports}
+    assert modules <= {"__future__", "json", "os", "urllib.request", "datetime", "pendulum",
+                       "airflow.providers.standard.operators.python", "airflow.sdk"}  # fmt: skip
+    assert 'schedule="*/15 * * * *"' in text and 'schedule="0 18 * * 0"' in text
+    assert "X-Guard-Token" in text and "TRANSITIQ_GUARD_TOKEN" in text
+
+
 def test_weekly_ml_steps():
     validate(WEEKLY_ML_STEPS)
     assert [s.name for s in WEEKLY_ML_STEPS] == ["ml_dataset", "ml_train", "ml_export"]

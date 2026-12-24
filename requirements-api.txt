@@ -12,3 +12,4 @@ lightgbm==4.7.0
 numpy==2.5.4
 pandas==3.1.0
 pyarrow==21.0.0  # reads the exported schedule profile (Parquet)
+pywebpush==2.5.0  # Commute Guard push notifications (D-039)

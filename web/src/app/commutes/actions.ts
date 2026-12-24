@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { currentUserId } from "@/lib/auth";
-import { addCommute, commuteSchema, deleteAllCommutes, deleteCommute } from "@/lib/commutes";
+import { addCommute, commuteSchema, deleteAllCommutes, deleteCommute, setTripGuard } from "@/lib/commutes";
+import { saveSettings, sendTest, settingsSchema } from "@/lib/guard";
 
 async function requireUser(): Promise<string> {
   const uid = await currentUserId();
@@ -44,4 +45,36 @@ export async function removeAllCommutes() {
   const uid = await requireUser();
   await deleteAllCommutes(uid);
   revalidatePath("/commutes");
+}
+
+export async function toggleTripGuard(form: FormData) {
+  const uid = await requireUser();
+  await setTripGuard(uid, String(form.get("id")), form.get("on") === "true");
+  revalidatePath("/commutes");
+}
+
+export async function saveGuardSettings(form: FormData) {
+  const uid = await requireUser();
+  const parsed = settingsSchema.safeParse({
+    email: String(form.get("email") ?? ""),
+    email_weekly: form.get("email_weekly") === "on",
+    email_alerts: form.get("email_alerts") === "on",
+    push_alerts: form.get("push_alerts") === "on",
+    quiet_start: form.get("quiet_start"),
+    quiet_end: form.get("quiet_end"),
+  });
+  if (!parsed.success) redirect("/commutes?error=guard#guard");
+  if ((parsed.data.email_weekly || parsed.data.email_alerts) && !parsed.data.email) redirect("/commutes?error=guard-email#guard");
+  await saveSettings(uid, parsed.data);
+  revalidatePath("/commutes");
+  redirect("/commutes?saved=guard#guard");
+}
+
+export async function sendGuardTest() {
+  const uid = await requireUser();
+  const result = await sendTest(uid);
+  const summary = Object.entries(result)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("; ");
+  redirect(`/commutes?test=${encodeURIComponent(summary)}#guard`);
 }

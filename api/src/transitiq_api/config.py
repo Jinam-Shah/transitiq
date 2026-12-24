@@ -25,6 +25,16 @@ class Settings:
     gtfs_dir: Path = Path("data/gtfs")
     gtfs_url: str | None = "https://cdn.mbta.com/MBTA_GTFS.zip"
     gtfs_zip: Path | None = None
+    # Commute Guard (D-039): shared secret for the scheduler and web app, push and email
+    guard_token: str | None = None
+    vapid_private_key: str | None = None
+    vapid_subject: str = "mailto:transitiq@localhost"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    email_from: str | None = None
+    web_url: str = "http://localhost:3000"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -40,4 +50,18 @@ class Settings:
             gtfs_dir=Path(os.getenv("TRANSITIQ_GTFS_DIR", "data/gtfs")),
             gtfs_url=os.getenv("TRANSITIQ_GTFS_URL", "https://cdn.mbta.com/MBTA_GTFS.zip") or None,
             gtfs_zip=Path(z) if (z := os.getenv("TRANSITIQ_GTFS_ZIP")) else None,
+            guard_token=os.getenv("TRANSITIQ_GUARD_TOKEN") or None,
+            vapid_private_key=os.getenv("TRANSITIQ_VAPID_PRIVATE_KEY") or None,
+            vapid_subject=os.getenv("TRANSITIQ_VAPID_SUBJECT")
+            or (
+                f"mailto:{u}"
+                if (u := os.getenv("TRANSITIQ_SMTP_USER"))
+                else "mailto:transitiq@localhost"
+            ),
+            smtp_host=os.getenv("TRANSITIQ_SMTP_HOST", "smtp.gmail.com"),
+            smtp_port=int(os.getenv("TRANSITIQ_SMTP_PORT", "587")),
+            smtp_user=os.getenv("TRANSITIQ_SMTP_USER") or None,
+            smtp_password=(os.getenv("TRANSITIQ_SMTP_PASSWORD") or "").replace(" ", "") or None,
+            email_from=os.getenv("TRANSITIQ_EMAIL_FROM") or None,
+            web_url=os.getenv("TRANSITIQ_WEB_URL", "http://localhost:3000"),
         )

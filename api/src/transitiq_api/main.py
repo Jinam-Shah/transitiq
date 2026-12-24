@@ -30,9 +30,10 @@ from transitiq_api import __version__
 from transitiq_api.cache import TTLCache
 from transitiq_api.config import Settings
 from transitiq_api.db import Database
+from transitiq_api.guard.send import Mailer, Pusher
 from transitiq_api.mbta import MbtaClient
 from transitiq_api.ratelimit import RateLimiter
-from transitiq_api.routers import journeys, live, meta, network, planner, reliability
+from transitiq_api.routers import guard, journeys, live, meta, network, planner, reliability
 from transitiq_api.security import KeyStore
 from transitiq_api.transit.data import TransitData
 from transitiq_api.weather import WeatherClient
@@ -57,6 +58,8 @@ class AppState:
     weather: WeatherClient
     planner: object | None
     transit: TransitData
+    pusher: Pusher
+    mailer: Mailer
     background: set = field(default_factory=set)
 
 
@@ -90,6 +93,14 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
             weather=WeatherClient(client, cache, settings.weather_url),
             planner=_load_planner(settings),
             transit=TransitData(settings.gtfs_dir, settings.gtfs_url, settings.gtfs_zip),
+            pusher=Pusher(settings.vapid_private_key, settings.vapid_subject),
+            mailer=Mailer(
+                settings.smtp_host,
+                settings.smtp_port,
+                settings.smtp_user,
+                settings.smtp_password,
+                settings.email_from,
+            ),  # fmt: skip
         )
         app.state.tiq.transit.ensure()  # load the MBTA schedule in the background
         try:
@@ -148,6 +159,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(live.router)
     app.include_router(network.router)
     app.include_router(journeys.router)
+    app.include_router(guard.router)
     return app
 
 

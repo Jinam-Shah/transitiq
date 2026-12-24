@@ -214,10 +214,21 @@ After D-033 on **42 real days** (2026-11-10 to 2026-12-21), 10 held-out days:
 | 2026-12-23 | Browser check | From: "Near you" (location at LMA) listed Huntington Ave @ Longwood Ave and Longwood Medical Area, 3 min walk; To: "burlington mall rd @ mea"; arrive by 9:30 with 5 min walk: E, Red, 350 (7:58 to 9:25, safe 7:46) or 65, Orange, 354, 350; best-time chart; saved to My trips with both stops filled in; "Plan from here" on Kenmore filled From; old Anywhere and Subway-stations tabs gone; phone layout; no page errors | SANDBOX (Chromium, live MBTA) | e2e script |
 | 2026-12-23 | Tests | 46 API tests; full Python suite 225 passed; 39 Vitest tests (stop picker with nearby stops, planner URL, journey card) | SANDBOX and CI | `pytest`, `npm test` |
 
+## Commute Guard (Phase 10, D-039)
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-23 | Push end to end | API `POST /internal/guard/test` -> Web Push request with a VAPID JWT, `aes128gcm` body (266 bytes), TTL 3600 -> a fake push service; decrypted with the device's key to the exact notification ("Commute Guard is on", the trip URL); logged in `app.notification_log` as sent | SANDBOX (real pywebpush 2.5.0, local push service stand-in; real browsers need Google/Mozilla/Apple push services) | push check script |
+| 2026-12-23 | Guard run on live MBTA alerts | 2 saved trips (LMA to Alewife; Huntington Ave to Burlington via E, Red, 350), both inside their 10-75 minute window, checked; 0 notices (no active alert on the parts they ride; the E branch's Symphony closure is passed, not used) | SANDBOX, live MBTA alerts, dry run | `/internal/guard/run?dry_run=true` |
+| 2026-12-23 | Weekly email preview | both trips with leave-by and safe leave-by times, routes, "No planned closures", manage and unsubscribe links; the unsubscribe link switched both email options off (bad tokens: 404) | SANDBOX, dry run | `/internal/guard/weekly?dry_run=true` |
+| 2026-12-23 | Browser check | Commute Guard card, settings saved, test reported "push: skipped: no device; email: skipped: email not configured (SMTP)", per-trip bell toggles, export includes settings/devices/notifications; headless Chromium reports notifications as blocked, so subscribing was checked on the server side above | SANDBOX (Chromium via Playwright) | e2e script |
+| 2026-12-23 | Notifications sent (real riders) | not yet measured: to fill from `app.notification_log` after a week of use on the laptop | LOCAL-DOCKER | `SELECT kind, channel, status, count(*) FROM app.notification_log GROUP BY 1, 2, 3` |
+| 2026-12-23 | Tests | 16 Commute Guard API tests (decisions on the ridden part only, delay parsing, quiet hours, messages, push signing and gone devices, Gmail STARTTLS, schema in step with the web, runs against Postgres: once per alert set, quiet hours, email, per-trip off, weekly once, test); full Python suite 242 passed; 43 Vitest tests | SANDBOX and CI | `pytest`, `npm test` |
+
 ## Sections to fill as phases complete
 
 - dbt: model and test counts (Phase 4)
 - Real time: bus ghost rate after D-028 (next DAG run)
 - API: p95 latency on the deployed host (Phase 12)
-- Notifications sent, from `notification_log` (Phase 10)
+- Notifications sent, from `notification_log` (Phase 10; after a week of use)
 - Ask TransitIQ evaluation accuracy (Phase 11)
