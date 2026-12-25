@@ -26,3 +26,16 @@ class RateLimiter:
             for k in [k for k, v in self._hits.items() if not v]:
                 del self._hits[k]
         return True, limit - len(q), 0
+
+    def remaining(self, client: str, limit: int) -> int:
+        """How many more hits `client` may make now, without recording one."""
+        now = self.clock()
+        q = self._hits.get(client)
+        used = sum(1 for t in q if now - t < self.window) if q else 0
+        return max(0, limit - used)
+
+    def undo(self, client: str) -> None:
+        """Forget the client's latest hit (the request did not reach the costly part)."""
+        q = self._hits.get(client)
+        if q:
+            q.pop()

@@ -29,6 +29,18 @@ CREATE TABLE IF NOT EXISTS api.request_log (
     client text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS request_log_ts ON api.request_log (ts);
+-- Ask TransitIQ (D-040): counts and cost only; never the question or who asked
+CREATE TABLE IF NOT EXISTS api.ask_log (
+    ts timestamptz NOT NULL DEFAULT now(),
+    status text NOT NULL,
+    cached boolean NOT NULL,
+    duration_ms double precision NOT NULL,
+    model text NOT NULL,
+    model_calls integer NOT NULL,
+    prompt_tokens integer NOT NULL,
+    completion_tokens integer NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ask_log_ts ON api.ask_log (ts);
 """
 
 
