@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Accessibility, BarChart3, Bus, Home, Map, MapPin, Route, Star } from "lucide-react";
+import { Accessibility, BarChart3, Bus, Home, Map, MapPin, MessageCircleQuestionMark, Route, Star } from "lucide-react";
 import { Logo } from "@/components/Logo";
 
 const MAIN = [
@@ -16,6 +16,7 @@ const MORE = [
   { href: "/buses", label: "Buses", icon: Bus },
   { href: "/stations", label: "Stations", icon: MapPin },
   { href: "/accessibility", label: "Elevators", icon: Accessibility },
+  { href: "/ask", label: "Ask", icon: MessageCircleQuestionMark },
 ] as const;
 
 function active(path: string, href: string) {
@@ -55,12 +56,15 @@ export function AppNav({ user }: { user: string | null }) {
             <Link href="/accessibility" className="btn-ghost md:hidden" aria-label="Elevator outages">
               <Accessibility size={18} />
             </Link>
+            <Link href="/ask" className="btn-ghost md:hidden" aria-label="Ask TransitIQ">
+              <MessageCircleQuestionMark size={18} />
+            </Link>
             {user ? (
               <span className="hidden text-slate-500 sm:inline">
                 {user} · <a href="/api/auth/signout">Sign out</a>
               </span>
             ) : (
-              <a href="/api/auth/signin" className="btn-secondary py-1.5">
+              <a href="/api/auth/signin" className="btn-secondary whitespace-nowrap py-1.5">
                 Sign in
               </a>
             )}

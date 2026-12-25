@@ -35,6 +35,14 @@ class Settings:
     smtp_password: str | None = None
     email_from: str | None = None
     web_url: str = "http://localhost:3000"
+    # Ask TransitIQ (D-040): Gemini via its OpenAI-compatible endpoint, a read-only role
+    gemini_api_key: str | None = None
+    ask_model: str = "gemini-3.5-flash-lite"
+    ask_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    ask_database_url: str | None = None
+    ask_per_minute: int = 3
+    ask_per_day: int = 20
+    ask_daily_budget: int = 150
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -64,4 +72,12 @@ class Settings:
             smtp_password=(os.getenv("TRANSITIQ_SMTP_PASSWORD") or "").replace(" ", "") or None,
             email_from=os.getenv("TRANSITIQ_EMAIL_FROM") or None,
             web_url=os.getenv("TRANSITIQ_WEB_URL", "http://localhost:3000"),
+            gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
+            ask_model=os.getenv("TRANSITIQ_ASK_MODEL") or "gemini-3.5-flash-lite",
+            ask_base_url=os.getenv("TRANSITIQ_ASK_BASE_URL")
+            or "https://generativelanguage.googleapis.com/v1beta/openai",
+            ask_database_url=os.getenv("TRANSITIQ_ASK_DATABASE_URL") or None,
+            ask_per_minute=int(os.getenv("TRANSITIQ_ASK_PER_MINUTE", "3")),
+            ask_per_day=int(os.getenv("TRANSITIQ_ASK_PER_DAY", "20")),
+            ask_daily_budget=int(os.getenv("TRANSITIQ_ASK_DAILY_BUDGET", "150")),
         )

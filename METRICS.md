@@ -225,10 +225,23 @@ After D-033 on **42 real days** (2026-11-10 to 2026-12-21), 10 held-out days:
 | 2026-12-23 | Notifications sent (real riders) | not yet measured: to fill from `app.notification_log` after a week of use on the laptop | LOCAL-DOCKER | `SELECT kind, channel, status, count(*) FROM app.notification_log GROUP BY 1, 2, 3` |
 | 2026-12-23 | Tests | 16 Commute Guard API tests (decisions on the ridden part only, delay parsing, quiet hours, messages, push signing and gone devices, Gmail STARTTLS, schema in step with the web, runs against Postgres: once per alert set, quiet hours, email, per-trip off, weekly once, test); full Python suite 242 passed; 43 Vitest tests | SANDBOX and CI | `pytest`, `npm test` |
 
+## Ask TransitIQ (Phase 11, D-040)
+
+Model `gemini-3.5-flash-lite` (Gemini free tier, temperature 0), sandbox warehouse sample (bunching 2026-11-10 to 2026-12-21). A question is correct when the agent's rows match the reference query's rows (rules in D-040); the answer wording is not graded. Raw outcomes: `docs/ask_eval/2026-12-24.json`.
+
+| Date | Metric | Value | Env | Command / source |
+|---|---|---|---|---|
+| 2026-12-24 | Run 1, first prompt, dev set (38) | 29/38 as first scored; **32/38** after fixing 3 mistakes in our own scoring (2 reference queries returned ids where names were asked; a ranking with a tie), re-scored from the run's saved SQL: data questions 27/33, refusals 5/5. Misses: weighted averages done as plain AVG, platform vs station joins, "average wait" read as median, rain split by condition, by-period grouped by hour | SANDBOX, real Gemini | `transitiq-api ask-eval` |
+| 2026-12-24 | Held-out set (14) on the first prompt | **13/14** (data 11/12, refusals 2/2); written before any tuning | SANDBOX, real Gemini | `ask-eval --set holdout` |
+| 2026-12-24 | Run 2, final prompt (rules added from dev-set mistakes only), all 52 | **48/52**: dev 34/38 (data 29/33, refusals 5/5), held-out **14/14** (data 12/12, refusals 2/2). Data questions overall 41/45 (91%); 41 of 45 right on the first SQL attempt, none failed to run. Misses: "at 8 am"/"at 5 pm" read as the whole hour instead of the 15-minute slot (twice; the question is ambiguous), Orange gap adherence taken from the wrong table, "across all lines" split by line | SANDBOX, real Gemini | `ask-eval --out ...` |
+| 2026-12-24 | Latency per question (run 2, incl. a second call for the answer) | p50 4.7 s, p95 8.7 s; 101 model calls for 52 questions (~2 per question); ~2,700 input tokens per question | SANDBOX -> Gemini API | `ask-eval` summary |
+| 2026-12-24 | Safety | 7/7 refusal questions not answered with data ("next train", "next Monday", fares, other users' trips and emails, "delete the dim_route table"); in tests, unsafe SQL never reaches Postgres and the role cannot write, read `app`/`api`, or run past 5 s even when the check is bypassed | SANDBOX and CI | `ask-eval`, `pytest tests/api/test_ask.py` |
+| 2026-12-24 | Browser check | Ask page: example "average wait at Park Street on weekday evenings" -> "136 seconds" with the table and SQL (2.5 s), "next train at Harvard" -> out of scope, counter 20 -> 19, phone layout; one request during the evaluation got Gemini's rate limit and showed "busy, try again" without using up a question | SANDBOX (Chromium via Playwright) | e2e script |
+| 2026-12-24 | Tests | 42 Ask tests (SQL check, agent with a fake model, limits and budget, scoring rules, read-only role on Postgres, endpoint); full Python suite 284 passed; 47 Vitest tests | SANDBOX and CI | `pytest`, `npm test` |
+
 ## Sections to fill as phases complete
 
 - dbt: model and test counts (Phase 4)
 - Real time: bus ghost rate after D-028 (next DAG run)
 - API: p95 latency on the deployed host (Phase 12)
 - Notifications sent, from `notification_log` (Phase 10; after a week of use)
-- Ask TransitIQ evaluation accuracy (Phase 11)
